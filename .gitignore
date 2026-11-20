@@ -1,0 +1,19 @@
+# CMake build output
+/build/
+/cmake-build-*/
+/Debug/
+/Release/
+
+# Compiled firmware and intermediate files
+*.o
+*.obj
+*.a
+*.elf
+*.hex
+*.bin
+*.map
+*.su
+
+# Local IDE configuration and generated export index
+/.vscode/
+/.settings/exported-files.json
