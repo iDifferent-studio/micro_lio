@@ -30,7 +30,6 @@ raw2pcd_status_t raw2pcd_init(uint8_t *calibration, size_t size);
  * Positive z does not guarantee a reliable measurement.
  * The raw frame and output must not overlap. This function is not reentrant.
  */
-raw2pcd_status_t raw2pcd_convert(const uint8_t *frame, size_t frame_size,
-                                 uint8_t *output, size_t output_size);
+raw2pcd_status_t raw2pcd_convert(const uint8_t *frame, size_t frame_size, uint8_t *output, size_t output_size);
 
 #endif
