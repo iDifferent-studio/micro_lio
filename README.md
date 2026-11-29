@@ -145,15 +145,19 @@ The debug firmware is written to
 
 ### Flash
 
-Using STM32CubeProgrammer and an ST-LINK connected to the board's SWD interface:
+**USB DFU is the recommended method.** A new MCU can enter its system USB
+bootloader by default.
 
-1. Connect the target and select the ST-LINK interface in STM32CubeProgrammer.
-2. Connect to the device and open the generated `micro_lio.elf`.
-3. Download the image, verify it, and reset the device.
+1. Connect the board by USB. If the application firmware
+is already running, send the DFU command described above to put the MCU in DFU mode.
+2. In STM32CubeProgrammer, select the USB interface and connect to the device.
+3. Open the generated `micro_lio.elf`, download it, and verify it.
+4. Power cycle the device(unplug and plug the USB cable) to start the application.
 
-Alternatively, send the DFU command above and use STM32CubeProgrammer's USB
-interface when the system bootloader enumerates. Follow the DFU requirements
-and recovery precautions described in the command section.
+Alternatively, connect an ST-LINK to the SWD test points on the back of the
+board. Select the ST-LINK interface in STM32CubeProgrammer, connect to the
+device, and download and verify the ELF. Reset or power-cycle the board
+afterward as needed.
 
 ## License
 
