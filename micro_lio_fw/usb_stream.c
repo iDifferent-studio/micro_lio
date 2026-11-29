@@ -398,7 +398,6 @@ void usb_stream_process(void)
   }
   prefer_imu = (active_type != STREAM_TYPE_IMU);
   active_generation = generation;
-}
 
   ULONG actual_length = 0U;
   UINT state = ux_device_class_cdc_acm_write_run(cdc, active_packet, active_length, &actual_length);
