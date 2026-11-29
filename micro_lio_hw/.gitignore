@@ -1,5 +1,6 @@
-# Keep only the design and fabrication files.
+# Keep design files, fabrication files, and license notices.
 /*
 !/.gitignore
+!/LICENSE-HARDWARE.md
 !/Design_File/
 !/fabrication_file/
