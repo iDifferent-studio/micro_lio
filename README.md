@@ -1,8 +1,6 @@
 # Micro LIO
 
-| | |
-| --- | --- |
-| ![Micro LIO hardware front](doc_asset/hardware_front.jpg) | ![Micro LIO hardware back](doc_asset/hardware_back.jpg) |
+![Micro LIO overall scale](doc_asset/overall_scale.jpg)
 
 Micro LIO is a compact LiDAR-IMU combo sensor module that combines depth
 measurements with inertial data for host-side applications such as mapping
@@ -15,6 +13,10 @@ The point cloud is generated on the MCU from the sensor's raw frames. The IMU
 output includes acceleration, angular velocity, and an SFLP game-rotation
 quaternion. The firmware also accepts a USB command to enter the STM32 system
 DFU bootloader.
+
+| Front | Back |
+| --- | --- |
+| ![Micro LIO hardware front](doc_asset/hardware_front.jpg) | ![Micro LIO hardware back](doc_asset/hardware_back.jpg) |
 
 ## Repository Structure
 
