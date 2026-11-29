@@ -1,0 +1,5 @@
+# Keep only the design and fabrication files.
+/*
+!/.gitignore
+!/Design_File/
+!/fabrication_file/
