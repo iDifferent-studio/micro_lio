@@ -10,8 +10,8 @@ samples and either ToF point clouds or raw ToF frames over USB CDC. The ToF
 sensor is triggered from the IMU data-ready timing.
 
 The point cloud is generated on the MCU from the sensor's raw frames. The IMU
-output includes acceleration, angular velocity, and an SFLP game-rotation
-quaternion. The firmware also accepts a USB command to enter the STM32 system
+output includes acceleration, angular velocity, and
+quaternion data. The firmware also accepts a USB command to enter the STM32 system
 DFU bootloader.
 
 | Front | Back |
