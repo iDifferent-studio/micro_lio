@@ -18,6 +18,7 @@
 #include "main.h"
 #include "mx_gpio_default.h"
 #include "mx_lsm6dsv16x.h"
+#include "mx_tim2.h"
 #include "mx_usb_drd_fs.h"
 #include "mx_usbx_device.h"
 #include "ux_dcd_stm32.h"
@@ -34,9 +35,16 @@ typedef struct
   int16_t acc[3];
   int16_t gyro[3];
   uint32_t gyro_tick;
+  uint32_t gyro_stream_generation;
   bool acc_valid;
   bool gyro_valid;
 } imu_fifo_sample_t;
+
+typedef struct
+{
+  uint32_t tick;
+  uint32_t stream_generation;
+} imu_timestamp_t;
 
 typedef enum
 {
@@ -113,11 +121,13 @@ static __ALIGNED(4) uint8_t tof_raw_frame[TOF_RAW_FRAME_CAPACITY];
 static volatile uint8_t tof_frame_pending;
 static volatile tof_trigger_state_t tof_trigger_state = TOF_TRIGGER_DISABLED;
 static volatile uint32_t tof_trigger_tick;
+static volatile uint32_t tof_trigger_tick_ms;
+static volatile uint32_t tof_trigger_stream_generation;
 static volatile bool tof_sync_low;
 static volatile usb_stream_mode_t tof_capture_mode = USB_STREAM_MODE_POINTCLOUD;
 static uint8_t imu_trigger_count;
 static imu_fifo_sample_t imu_fifo_sample;
-static volatile uint32_t imu_timestamp_queue[IMU_TIMESTAMP_QUEUE_SIZE];
+static volatile imu_timestamp_t imu_timestamp_queue[IMU_TIMESTAMP_QUEUE_SIZE];
 static volatile uint32_t imu_timestamp_head;
 static volatile uint32_t imu_timestamp_tail;
 volatile imu_timestamp_status_t imu_timestamp_status = IMU_TIMESTAMP_OK;
@@ -134,13 +144,14 @@ static int16_t imu_decode_i16(uint8_t low, uint8_t high)
   return (value < 0x8000U) ? (int16_t)value : (int16_t)((int32_t)value - 65536);
 }
 
-static bool imu_timestamp_pop(uint32_t *tick)
+static bool imu_timestamp_pop(uint32_t *tick, uint32_t *stream_generation)
 {
   ENTER_CRITICAL();
   bool available = (imu_timestamp_tail != imu_timestamp_head);
   if(available)
   {
-    *tick = imu_timestamp_queue[imu_timestamp_tail % IMU_TIMESTAMP_QUEUE_SIZE];
+    *tick = imu_timestamp_queue[imu_timestamp_tail % IMU_TIMESTAMP_QUEUE_SIZE].tick;
+    *stream_generation = imu_timestamp_queue[imu_timestamp_tail % IMU_TIMESTAMP_QUEUE_SIZE].stream_generation;
     imu_timestamp_tail++;
   }
   EXIT_CRITICAL();
@@ -222,7 +233,8 @@ static int imu_fifo_process(lsm6dsv16x_object_t *imu)
     else if(fifo_data.tag == LSM6DSV16X_GY_NC_TAG)
     {
       uint32_t gyro_tick;
-      if(!imu_timestamp_pop(&gyro_tick))
+      uint32_t gyro_stream_generation;
+      if(!imu_timestamp_pop(&gyro_tick, &gyro_stream_generation))
       {
         if(state == IMU_FIFO_READ)
         {
@@ -241,6 +253,7 @@ static int imu_fifo_process(lsm6dsv16x_object_t *imu)
       for(uint32_t axis = 0U; axis < 3U; axis++)
         imu_fifo_sample.gyro[axis] = imu_decode_i16(fifo_data.data[axis * 2U], fifo_data.data[axis * 2U + 1U]);
       imu_fifo_sample.gyro_tick = gyro_tick;
+      imu_fifo_sample.gyro_stream_generation = gyro_stream_generation;
       imu_fifo_sample.gyro_valid = true;
     }
     else if((fifo_data.tag == LSM6DSV16X_SFLP_GAME_ROTATION_VECTOR_TAG) && imu_fifo_sample.acc_valid && imu_fifo_sample.gyro_valid)
@@ -275,7 +288,8 @@ static int imu_fifo_process(lsm6dsv16x_object_t *imu)
       imu_align_to_tof(imu_fifo_sample.acc, aligned_acc);
       imu_align_to_tof(imu_fifo_sample.gyro, aligned_gyro);
       imu_align_quaternion_to_tof(quaternion);
-      usb_stream_imu(imu_fifo_sample.gyro_tick, aligned_acc, aligned_gyro, quaternion);
+      if(imu_fifo_sample.gyro_stream_generation == usb_stream_generation())
+        usb_stream_imu(imu_fifo_sample.gyro_tick, aligned_acc, aligned_gyro, quaternion);
       imu_fifo_sample.acc_valid = false;
       imu_fifo_sample.gyro_valid = false;
     }
@@ -360,14 +374,15 @@ static void imu_gyro_interrupt(hal_exti_handle_t *exti, hal_exti_trigger_t trigg
   (void)exti;
   if(trigger == HAL_EXTI_TRIGGER_RISING)
   {
-    uint32_t tick = HAL_GetTick();
+    uint32_t tick = HAL_TIM_GetCounter(mx_tim2_gethandle());
     uint32_t head = imu_timestamp_head;
 
     if((uint32_t)(head - imu_timestamp_tail) >= IMU_TIMESTAMP_QUEUE_SIZE)
       imu_timestamp_status = IMU_TIMESTAMP_QUEUE_OVERFLOW;
     else
     {
-      imu_timestamp_queue[head % IMU_TIMESTAMP_QUEUE_SIZE] = tick;
+      imu_timestamp_queue[head % IMU_TIMESTAMP_QUEUE_SIZE].tick = tick;
+      imu_timestamp_queue[head % IMU_TIMESTAMP_QUEUE_SIZE].stream_generation = usb_stream_generation();
       __DMB();
       imu_timestamp_head = head + 1U;
     }
@@ -386,10 +401,12 @@ static void imu_gyro_interrupt(hal_exti_handle_t *exti, hal_exti_trigger_t trigg
     if(imu_trigger_count >= trigger_divider)// trigger the ToF sensor for a new frame
     {
       imu_trigger_count = 0U;
-      if((tof_trigger_state == TOF_TRIGGER_READY) && !tof_sync_low)
+      if(usb_stream_is_running() && (tof_trigger_state == TOF_TRIGGER_READY) && !tof_sync_low)
       {
         tof_capture_mode = mode;
         tof_trigger_tick = tick;
+        tof_trigger_tick_ms = HAL_GetTick();
+        tof_trigger_stream_generation = usb_stream_generation();
         tof_trigger_state = TOF_TRIGGER_WAIT_FRAME;
         tof_sync_low = true;
         HAL_GPIO_WritePin(TOF_SYNC_PORT, TOF_SYNC_PIN, HAL_GPIO_PIN_RESET);
@@ -473,6 +490,7 @@ static int tof_sensor_init(void)
   RESULT_CHECK(vl53l9_set_hw_config(&device[0], hw_config) != VL53L9_ERROR_NONE);
 
   RESULT_CHECK(vl53l9_get_calib_data(&device[0], tof_raw_frame) != VL53L9_ERROR_NONE);
+  RESULT_CHECK(usb_stream_set_calibration(tof_raw_frame, VL53L9_CALIB_DATA_SIZE) != 0);
   pointcloud_status = raw2pcd_init(tof_raw_frame, VL53L9_CALIB_DATA_SIZE);
   RESULT_CHECK(pointcloud_status != RAW2PCD_OK);
   return 0;
@@ -529,6 +547,9 @@ int main(void)
     * It also contains the HAL initialization and the initial clock configuration.
     */
   RESULT_CHECK(mx_system_init() != SYSTEM_OK);
+  HAL_GPIO_WritePin(LED_PORT, LED_PIN, HAL_GPIO_PIN_SET);
+  RESULT_CHECK(usb_stream_crc_selftest() != 0);
+  RESULT_CHECK(HAL_TIM_Start(mx_tim2_gethandle()) != HAL_OK);
 
   lsm6dsv16x_object_t *imu = MX_LSM6DSV16X_getobject();
   uint16_t tof_frame_size = 0U;
@@ -570,7 +591,7 @@ int main(void)
       case TOF_DMA_IDLE:
       {
         RESULT_CHECK_TOF_TRG((tof_trigger_state == TOF_TRIGGER_WAIT_FRAME) &&
-            ((uint32_t)(HAL_GetTick() - tof_trigger_tick) >= TOF_FRAME_TIMEOUT_MS));
+            ((uint32_t)(HAL_GetTick() - tof_trigger_tick_ms) >= TOF_FRAME_TIMEOUT_MS));
 
         ENTER_CRITICAL();
         uint8_t check_tof_frame = tof_frame_pending;
@@ -604,10 +625,13 @@ int main(void)
           tof_dma_state = TOF_DMA_IDLE;
           RESULT_CHECK_TOF_TRG(vl53l9_get_frame_async_ack(&device[0], tof_raw_frame, tof_frame_size) != VL53L9_ERROR_NONE);
           RESULT_CHECK_TOF_TRG(tof_sync_low);
-          pointcloud_status = (tof_capture_mode == USB_STREAM_MODE_RAW) ?
-                              usb_stream_raw(tof_trigger_tick, tof_raw_frame, tof_frame_size) :
-                              usb_stream_pointcloud(tof_trigger_tick, tof_raw_frame, tof_frame_size);
-          RESULT_CHECK_TOF_TRG(pointcloud_status != RAW2PCD_OK);
+          if(usb_stream_is_running() && tof_trigger_stream_generation == usb_stream_generation())
+          {
+            pointcloud_status = (tof_capture_mode == USB_STREAM_MODE_RAW) ?
+                                usb_stream_raw(tof_trigger_tick, tof_raw_frame, tof_frame_size) :
+                                usb_stream_pointcloud(tof_trigger_tick, tof_raw_frame, tof_frame_size);
+            RESULT_CHECK_TOF_TRG(pointcloud_status != RAW2PCD_OK);
+          }
 
           ENTER_CRITICAL();
           bool trigger_ready_bool_result = (tof_trigger_state == TOF_TRIGGER_WAIT_FRAME);
@@ -625,7 +649,12 @@ int main(void)
     }
 
     usb_stream_mode_t current_mode = usb_stream_get_mode();// flashy led indicator for USB stream mode
-    if(current_mode != led_mode)
+    if(!usb_stream_is_running())
+    {
+      HAL_GPIO_WritePin(LED_PORT, LED_PIN, HAL_GPIO_PIN_SET);
+      led_tick = HAL_GetTick();
+    }
+    else if(current_mode != led_mode)
     {
       led_mode = current_mode;
       led_tick = HAL_GetTick();

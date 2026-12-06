@@ -39,24 +39,44 @@ micro_lio/
 
 ## Commands and Configuration Registers
 
-Host-to-device control messages are binary, not ASCII commands. Each message
-begins with the four-byte magic `MLIO` (`4D 4C 49 4F`), followed by a one-byte
-address. The data length depends on the address.
+Protocol v2 uses microsecond timestamps. Host-to-device messages use the
+following format; multibyte fields are little-endian:
 
-| Address | Purpose | Data | Example bytes |
+| Offset | Field | Type | Description |
+| ---: | --- | --- | --- |
+| 0 | Magic | 4 bytes | ASCII `MLIO` |
+| 4 | Version | `uint8` | `0x02` |
+| 5 | Address | `uint8` | Register address or command |
+| 6 | Argument | `uint8` | Present only when address is below `0xA0` |
+| 6 or 7 | CRC | `uint32` | CRC-32/ISO-HDLC over all preceding bytes; offset 6 for commands, 7 for register operations |
+
+Register operations are 11 bytes and commands at `0xA0` and above are 10
+bytes. Messages can be fragmented or combined in USB reads.
+
+The CRC column shows the four transmitted bytes, least significant byte first.
+Each complete message consists of `4D 4C 49 4F 02`, then the address and
+argument below (if present), followed by those CRC bytes.
+
+| Address | Argument | Purpose | CRC bytes |
 | --- | --- | --- | --- |
-| `0x82` | ToF output mode register | `0x00`: point cloud (default); `0x01`: raw frame | `4D 4C 49 4F 82 00` or `4D 4C 49 4F 82 01` |
-| `0xAF` | Enter system USB DFU | None | `4D 4C 49 4F AF` |
+| `0x82` | `0x00` / `0x01` | Set point-cloud mode (default) / raw mode | `24 5D 8F 5C` / `B2 6D 88 2B` |
+| `0x83` | `0x01` | Read the 2,332-byte VL53L9 calibration data | `F3 5C 93 32` |
+| `0xA0` | None | Start IMU and ToF output | `79 11 3D E6` |
+| `0xA1` | None | Stop output and discard queued samples | `EF 21 3A 91` |
+| `0xAF` | None | Request the system USB DFU bootloader | `E8 0C 82 76` |
 
-Addresses `0xA0` through `0xFF` are reserved for commands; only `0xAF` is
-currently implemented. Unsupported addresses or values set a firmware-side
-error and do not change the mode. There is no acknowledgment or readback, so a
-successful host write does not confirm that the device accepted the command.
+Output is stopped initially. The LED indicates the output state:
 
-Commands may be split across USB reads. An incomplete `0x82` write waits for
-its value; a subsequent byte, even the start of another command, will be
-consumed as that value. Reconnecting resets the parser. Earlier single-byte
-mode and DFU commands are not compatible with this format.
+| Output state | LED |
+| --- | --- |
+| Stopped | On continuously |
+| Point-cloud mode | Toggles every 500 ms |
+| Raw mode | Toggles every 250 ms |
+
+An already active USB packet finishes before the stop response.
+Each valid command receives a type 4 response. Commands with an invalid CRC
+are discarded without a response; hosts should use a timeout. The DFU
+response acknowledges the request, not successful entry into the bootloader.
 
 ## Output Data Format
 
@@ -66,17 +86,21 @@ little-endian. Every packet has a 24-byte header:
 | Offset | Field | Type | Description |
 | ---: | --- | --- | --- |
 | 0 | Magic | 4 bytes | ASCII `MLIO` |
-| 4 | Version | `uint8` | `1` |
-| 5 | Type | `uint8` | `1`: IMU, `2`: raw ToF, `3`: point cloud |
-| 6 | Payload length | `uint16` | Bytes after the header |
+| 4 | Version | `uint8` | `2` |
+| 5 | Type | `uint8` | `1`: IMU, `2`: raw ToF, `3`: point cloud, `4`: command response |
+| 6 | Payload length | `uint16` | Payload bytes, excluding the CRC trailer |
 | 8 | Sequence | `uint32` | Separate IMU and shared ToF counters |
-| 12 | Timestamp | `uint32` | MCU tick in milliseconds |
+| 12 | Timestamp | `uint32` | TIM2 counter in microseconds |
 | 16 | IMU drops | `uint32` | Cumulative IMU packet drops |
 | 20 | ToF drops | `uint32` | Cumulative ToF frame drops |
 
-There is no CRC. Receivers should validate the type and payload length when
-resynchronizing and use sequence numbers to detect missing packets. Timestamps,
-sequence numbers, and drop counters wrap modulo 2^32.
+Each packet ends in a little-endian `uint32` CRC covering the 24-byte header
+and payload. Both directions use CRC-32/ISO-HDLC: polynomial `0x04C11DB7`,
+initial value `0xFFFFFFFF`, reflected input and output, final XOR
+`0xFFFFFFFF`; the check value for `123456789` is `0xCBF43926`. Receivers
+should validate the type, payload length and CRC when resynchronizing and use
+sequence numbers to detect missing packets. Timestamps, sequence numbers, and
+drop counters wrap modulo 2^32.
 
 ### Type 1: IMU
 
@@ -111,6 +135,20 @@ each point:
 | 4 | `z` | `uint16` | mm; zero marks an invalid point |
 | 6 | amplitude | `uint16` | Raw sensor amplitude |
 
+### Type 4: Command Response
+
+Offsets are relative to the payload, after the 24-byte packet header.
+
+| Offset | Field | Type | Description |
+| ---: | --- | --- | --- |
+| 0 | Address | `uint8` | Address of the command or register operation |
+| 1 | Status | `uint8` | `0`: accepted; `1`: unsupported address or argument |
+| 2 | Argument | `uint8` | Echoed argument; zero placeholder for commands at `0xA0` and above |
+| 3 | Calibration data | 2,332 bytes | Present only for a successful `0x83` response with argument `0x01` |
+
+Other responses have a three-byte payload. Response sequence and timestamp
+are zero; they are not sensor timestamps.
+
 ## Output Performance
 
 | Output | Configured rate | Availability |
@@ -142,6 +180,16 @@ cmake --build --preset debug_GCC_STM32C552KEU6
 
 The debug firmware is written to
 `micro_lio_fw/build/debug_GCC_STM32C552KEU6/micro_lio.elf`.
+
+The USB protocol state-machine test can be built with a host C11 compiler.
+For example, from `micro_lio_fw` in a Visual Studio developer command prompt:
+
+```bat
+cl /nologo /std:c11 /I . /I generated\hal /I middleware\usbx\common\core\inc /I middleware\usbx\common\usbx_device_classes\inc tests\usb_stream_test.c misc.c /Fe:usb_stream_test.exe
+usb_stream_test.exe
+```
+
+The test mocks USB and CRC hardware; it does not replace on-device testing.
 
 ### Flash
 
