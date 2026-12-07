@@ -228,6 +228,11 @@ board. Select the ST-LINK interface in STM32CubeProgrammer, connect to the
 device, and download and verify the ELF. Reset or power-cycle the board
 afterward as needed.
 
+> [!TIP]
+> For firmware using the legacy protocol (before v2), send the five bytes
+> `4D 4C 49 4F AF` over USB CDC to request DFU. This command has no version
+> byte or CRC and is not compatible with protocol v2.
+
 ## License
 
 The project's original hardware design and fabrication files are licensed
