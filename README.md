@@ -32,7 +32,7 @@ micro_lio/
 │   ├── part_drivers/              Sensor drivers
 │   └── utilities/                 Sensor and system utilities
 ├── micro_lio_hw/
-│   ├── Design_File/               Altium project, schematic, and PCB design
+│   ├── Design_File/               Altium project, schematic, step 3D model and PCB design
 │   └── fabrication_file/          Gerber, drill, BOM, and placement files
 └── doc_asset/                     Documentation images
 ```
@@ -201,16 +201,6 @@ cmake --build --preset debug_GCC_STM32C552KEU6
 
 The debug firmware is written to
 `micro_lio_fw/build/debug_GCC_STM32C552KEU6/micro_lio.elf`.
-
-The USB protocol state-machine test can be built with a host C11 compiler.
-For example, from `micro_lio_fw` in a Visual Studio developer command prompt:
-
-```bat
-cl /nologo /std:c11 /I . /I generated\hal /I middleware\usbx\common\core\inc /I middleware\usbx\common\usbx_device_classes\inc tests\usb_stream_test.c misc.c /Fe:usb_stream_test.exe
-usb_stream_test.exe
-```
-
-The test mocks USB and CRC hardware; it does not replace on-device testing.
 
 ### Flash
 
