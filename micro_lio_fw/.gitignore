@@ -17,3 +17,6 @@
 # Local IDE configuration and generated export index
 /.vscode/
 /.settings/exported-files.json
+
+# Local USB protocol test
+/tests/usb_stream_test.c

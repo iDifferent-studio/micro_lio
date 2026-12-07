@@ -31,15 +31,19 @@ typedef enum
  * the sensor pixel axes; physical mounting orientation must be verified.
  * Every packet ends with a CRC-32/ISO-HDLC of the header and payload.
  * Type 4 is a command response: address, status, argument (one byte each;
- * argument is zero for commands), followed by 2332 calibration bytes for a
- * successful read of register 0x83 with argument 1.
+ * argument is zero for commands). A successful read of register 0x83 returns
+ * six float32 values for argument 0, or 2332 calibration bytes for argument 1.
+ * The six extrinsic values are translation XYZ in metres then roll, pitch, yaw
+ * in radians (Rz * Ry * Rx), describing the output IMU frame in the ToF RX
+ * optical-axis frame. The translation is the IMU origin expressed in that frame.
  * IMU timestamp_us is the TIM2 count of an approximately paired gyro DRDY
  * interrupt; accel, gyro, and quaternion in one packet share this time. DRDY
  * and FIFO records have no shared sequence number, so startup races, missed
  * edges and SFLP latency can shift the pairing by one or more sample periods.
  * A timestamp queue overflow or missing interrupt timeout stops processing;
  * imu_timestamp_status identifies these errors in the debugger. ToF timestamp_us
- * is the IMU interrupt timestamp used to schedule SYNC, not exposure or USB transmission time.
+ * is the IMU interrupt timestamp used to schedule SYNC plus half the configured
+ * exposure time. This approximates the exposure midpoint and is not measured.
  * Both timestamps have 1 us resolution and wrap modulo 2^32.
  * Sequences and drop counters also wrap modulo 2^32.
  * Validate length when resynchronizing after a partial packet.
@@ -48,7 +52,8 @@ typedef enum
  * Trigger opportunities skipped while ToF processing is busy are not counted.
  * Host message: "MLIO", version 2, address, argument for addresses below 0xA0,
  * then CRC-32/ISO-HDLC of the preceding bytes (u32). 0x82 writes the ToF mode
- * (0 pointcloud, 1 raw), 0x83 with argument 1 reads calibration, 0xA0 starts,
+ * (0 pointcloud, 1 raw), 0x83 with argument 0 reads extrinsics, argument 1 reads
+ * calibration, 0xA0 starts,
  * 0xA1 stops and 0xAF requests DFU. Addresses 0xA0 and above have no argument.
  * Status 0 means accepted, 1 means invalid argument/command.
  * Invalid CRC commands are ignored. Output starts stopped on each connection.

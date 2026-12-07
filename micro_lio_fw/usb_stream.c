@@ -22,6 +22,7 @@
 #define STREAM_TYPE_RESPONSE 4U
 #define STREAM_CONTROL_TOF_MODE_REGISTER 0x82U
 #define STREAM_CONTROL_CALIBRATION_REGISTER 0x83U
+#define STREAM_CONTROL_EXTRINSICS_READ 0x00U
 #define STREAM_CONTROL_CALIBRATION_READ 0x01U
 #define STREAM_CONTROL_TOF_MODE_POINTCLOUD 0x00U
 #define STREAM_CONTROL_TOF_MODE_RAW 0x01U
@@ -61,6 +62,7 @@ static volatile uint32_t imu_tail;
 static uint8_t imu_packet[STREAM_HEADER_SIZE + STREAM_IMU_BYTES + STREAM_CRC_SIZE];
 static uint8_t depth_packet[STREAM_HEADER_SIZE + STREAM_TOF_PAYLOAD_CAPACITY + STREAM_CRC_SIZE];
 static uint8_t response_packet[STREAM_HEADER_SIZE + 3U + RAW2PCD_CALIB_SIZE + STREAM_CRC_SIZE];
+static const float extrinsics[6] = { -0.004216F, 0.005643F, -0.002885F, 0.0F, 0.0F, 0.0F };
 static uint8_t calibration[RAW2PCD_CALIB_SIZE];
 static bool calibration_valid;
 static volatile bool stream_running;
@@ -191,16 +193,32 @@ static void discard_queued_samples(void)
   }
 }
 
-static bool make_response(uint8_t command, uint8_t argument, uint8_t status, bool include_calibration)
+static bool make_response(uint8_t command, uint8_t argument, uint8_t status)
 {
-  uint16_t size = 3U + (include_calibration ? RAW2PCD_CALIB_SIZE : 0U);
+  uint16_t size = 3U;
+  if(status == 0U && command == STREAM_CONTROL_CALIBRATION_REGISTER)
+  {
+    if(argument == STREAM_CONTROL_CALIBRATION_READ)
+      size += RAW2PCD_CALIB_SIZE;
+    else if(argument == STREAM_CONTROL_EXTRINSICS_READ)
+      size += sizeof(extrinsics);
+  }
   uint32_t crc;
   packet_header(response_packet, STREAM_TYPE_RESPONSE, size, 0U, 0U);
   response_packet[STREAM_HEADER_SIZE] = command;
   response_packet[STREAM_HEADER_SIZE + 1U] = status;
   response_packet[STREAM_HEADER_SIZE + 2U] = argument;
-  if(include_calibration)
+  if(size == 3U + RAW2PCD_CALIB_SIZE)
     memcpy(response_packet + STREAM_HEADER_SIZE + 3U, calibration, sizeof(calibration));
+  else if(size == 3U + sizeof(extrinsics))
+  {
+    for(size_t i = 0U; i < sizeof(extrinsics) / sizeof(extrinsics[0]); i++)
+    {
+      uint32_t bits;
+      memcpy(&bits, &extrinsics[i], sizeof(bits));
+      put_u32(response_packet + STREAM_HEADER_SIZE + 3U + i * sizeof(bits), bits);
+    }
+  }
   if(!stream_crc(response_packet, STREAM_HEADER_SIZE + size, &crc))
     return false;
   put_u32(response_packet + STREAM_HEADER_SIZE + size, crc);
@@ -211,7 +229,6 @@ static bool make_response(uint8_t command, uint8_t argument, uint8_t status, boo
 static void process_command(uint8_t command, uint8_t argument, uint32_t generation)
 {
   uint8_t status = 0U;
-  bool include_calibration = false;
   uint32_t irq_state = __get_PRIMASK();
   __disable_irq();
   if(stream_generation != generation || stream_cdc == NULL || usb_stream_status != USB_STREAM_CONNECTED)
@@ -244,9 +261,8 @@ static void process_command(uint8_t command, uint8_t argument, uint32_t generati
     }
 
     case STREAM_CONTROL_CALIBRATION_REGISTER:
-      if(argument == STREAM_CONTROL_CALIBRATION_READ && calibration_valid)
-        include_calibration = true;
-      else
+      if(argument != STREAM_CONTROL_EXTRINSICS_READ &&
+         (argument != STREAM_CONTROL_CALIBRATION_READ || !calibration_valid))
         status = 1U;
       break;
 
@@ -274,7 +290,7 @@ static void process_command(uint8_t command, uint8_t argument, uint32_t generati
   }
   usb_stream_control_error_code = (status == 0U) ? 0U : STREAM_CONTROL_ERROR;
   __set_PRIMASK(irq_state);
-  (void)make_response(command, argument, status, include_calibration);
+  (void)make_response(command, argument, status);
 }
 
 static void consume_control_bytes(uint32_t generation)

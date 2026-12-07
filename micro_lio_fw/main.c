@@ -123,6 +123,7 @@ static volatile tof_trigger_state_t tof_trigger_state = TOF_TRIGGER_DISABLED;
 static volatile uint32_t tof_trigger_tick;
 static volatile uint32_t tof_trigger_tick_ms;
 static volatile uint32_t tof_trigger_stream_generation;
+static uint32_t tof_exposure_half_us;
 static volatile bool tof_sync_low;
 static volatile usb_stream_mode_t tof_capture_mode = USB_STREAM_MODE_POINTCLOUD;
 static uint8_t imu_trigger_count;
@@ -481,6 +482,7 @@ static int tof_sensor_init(void)
                (platform_assign_dynamic_address() != 0) ||
                (vl53l9_init(&device[0]) != VL53L9_ERROR_NONE) ||
                (vl53l9_utils_set_profile(&device[0], &profile) != 0));
+  tof_exposure_half_us = (uint32_t)profile.exposure_ms * 500U;
 
   vl53l9_hw_config_t hw_config;
   RESULT_CHECK(vl53l9_get_hw_config(&device[0], &hw_config) != VL53L9_ERROR_NONE);
@@ -627,9 +629,10 @@ int main(void)
           RESULT_CHECK_TOF_TRG(tof_sync_low);
           if(usb_stream_is_running() && tof_trigger_stream_generation == usb_stream_generation())
           {
+            uint32_t tof_timestamp_us = tof_trigger_tick + tof_exposure_half_us;
             pointcloud_status = (tof_capture_mode == USB_STREAM_MODE_RAW) ?
-                                usb_stream_raw(tof_trigger_tick, tof_raw_frame, tof_frame_size) :
-                                usb_stream_pointcloud(tof_trigger_tick, tof_raw_frame, tof_frame_size);
+                                usb_stream_raw(tof_timestamp_us, tof_raw_frame, tof_frame_size) :
+                                usb_stream_pointcloud(tof_timestamp_us, tof_raw_frame, tof_frame_size);
             RESULT_CHECK_TOF_TRG(pointcloud_status != RAW2PCD_OK);
           }
 

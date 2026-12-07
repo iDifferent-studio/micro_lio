@@ -60,6 +60,7 @@ argument below (if present), followed by those CRC bytes.
 | Address | Argument | Purpose | CRC bytes |
 | --- | --- | --- | --- |
 | `0x82` | `0x00` / `0x01` | Set point-cloud mode (default) / raw mode | `24 5D 8F 5C` / `B2 6D 88 2B` |
+| `0x83` | `0x00` | Read IMU-to-ToF extrinsics | `65 6C 94 45` |
 | `0x83` | `0x01` | Read the 2,332-byte VL53L9 calibration data | `F3 5C 93 32` |
 | `0xA0` | None | Start IMU and ToF output | `79 11 3D E6` |
 | `0xA1` | None | Stop output and discard queued samples | `EF 21 3A 91` |
@@ -144,10 +145,30 @@ Offsets are relative to the payload, after the 24-byte packet header.
 | 0 | Address | `uint8` | Address of the command or register operation |
 | 1 | Status | `uint8` | `0`: accepted; `1`: unsupported address or argument |
 | 2 | Argument | `uint8` | Echoed argument; zero placeholder for commands at `0xA0` and above |
-| 3 | Calibration data | 2,332 bytes | Present only for a successful `0x83` response with argument `0x01` |
+| 3 | Extrinsics or calibration data | 24 or 2,332 bytes | Present only for a successful `0x83` response: argument `0x00` returns extrinsics; `0x01` returns calibration |
 
-Other responses have a three-byte payload. Response sequence and timestamp
-are zero; they are not sensor timestamps.
+For `0x83 0x00`, the extrinsics are little-endian IEEE-754 float32 values:
+
+| Payload offset | Field | Unit | Value |
+| --- | --- | --- | --- |
+| 3 | Translation X | m | -0.004216 |
+| 7 | Translation Y | m | 0.005643 |
+| 11 | Translation Z | m | -0.002885 |
+| 15 | Roll | rad | 0 |
+| 19 | Pitch | rad | 0 |
+| 23 | Yaw | rad | 0 |
+
+They describe the output IMU frame relative to the ToF RX optical-axis frame:
+translation is the IMU origin expressed in the ToF frame, and rotation maps
+IMU-frame vectors to the ToF frame as `Rz(yaw) * Ry(pitch) * Rx(roll)`.
+The values assume the output IMU axes are aligned with the ToF axes after
+firmware rotation.
+These are read-only metadata and are not applied to IMU data or point clouds.
+
+Extrinsics responses have a 27-byte payload (55 bytes including header and
+CRC); calibration responses have a 2,335-byte payload. Other responses have a
+three-byte payload. Response sequence and timestamp are zero; they are not
+sensor timestamps.
 
 ## Output Performance
 
