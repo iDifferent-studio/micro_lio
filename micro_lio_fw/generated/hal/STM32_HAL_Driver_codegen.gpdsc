@@ -353,7 +353,7 @@
     <condition id="HAL CORE Init and CRC">
       <description>STMicroelectronics HAL CRC Init dependencies</description>
       <require condition="CMSIS Core"/>
-      <require Cclass="Device" Cgroup="STM32 LL" Csub="CRC"/>
+      <require Cclass="Device" Cgroup="STM32 HAL" Csub="CRC"/>
     </condition>
     <condition id="HAL CORE Init and CORTEX">
       <description>STMicroelectronics HAL CORTEX Init dependencies</description>
@@ -397,7 +397,7 @@
     <condition id="HAL CORE GPIO DMA Init and TIM">
       <description>STMicroelectronics HAL TIM Init dependencies</description>
       <require condition="HAL CORE GPIO DMA Init"/>
-      <require Cclass="Device" Cgroup="STM32 LL" Csub="TIM"/>
+      <require Cclass="Device" Cgroup="STM32 HAL" Csub="TIM"/>
     </condition>
     <condition id="HAL CORE GPIO DMA Init and LPTIM">
       <description>STMicroelectronics HAL LPTIM Init dependencies</description>
@@ -585,6 +585,13 @@
         <file category="header" name="mx_cortex_nvic.h" />
       </files>
     </component>
+    <component generator="stm32c5xx_hal_mx2codegen" Cclass="Device" Cgroup="STM32CubeMX2 Config" Csub="CRC"   Cversion="2.1.0" condition="HAL CORE Init and CRC">
+      <description>TO BE DEFINED</description>
+      <files>
+        <file category="source" name="mx_crc.c" />
+        <file category="header" name="mx_crc.h" />
+      </files>
+    </component>
     <component generator="stm32c5xx_hal_mx2codegen" Cclass="Device" Cgroup="STM32CubeMX2 Config" Csub="GPIO"   Cversion="2.1.0" condition="HAL GPIO Init">
       <description>TO BE DEFINED</description>
       <files>
@@ -638,6 +645,13 @@
         <file category="header" name="mx_def.h" />
         <file category="header" name="stm32_external_env.h" />
         <file category="other" name="mx_stm32c5xx_hal_drivers_license.md" />
+      </files>
+    </component>
+    <component generator="stm32c5xx_hal_mx2codegen" Cclass="Device" Cgroup="STM32CubeMX2 Config" Csub="TIM"   Cversion="2.1.0" condition="HAL CORE GPIO DMA Init and TIM">
+      <description>TO BE DEFINED</description>
+      <files>
+        <file category="source" name="mx_tim2.c" />
+        <file category="header" name="mx_tim2.h" />
       </files>
     </component>
   </components>

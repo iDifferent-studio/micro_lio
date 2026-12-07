@@ -30,12 +30,14 @@ extern "C" {
 #include "mx_cortex_debug.h"
 #include "mx_cortex_mpu.h"
 #include "mx_cortex_nvic.h"
+#include "mx_crc.h"
 #include "mx_gpio_default.h"
 #include "mx_i3c1.h"
 #include "mx_icache.h"
 #include "mx_usb_drd_fs.h"
 #include "mx_rcc.h"
 #include "mx_spi1.h"
+#include "mx_tim2.h"
 
 /* Exported types ------------------------------------------------------------*/
 /* Exported constants --------------------------------------------------------*/
@@ -81,6 +83,12 @@ extern "C" {
     ************************************************************* */
 
   /* *************************************************************
+    CRC: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_crc_init
+    ************************************************************* */
+
+  /* *************************************************************
     gpio_default: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_gpio_default_init
@@ -116,6 +124,12 @@ extern "C" {
       As a result, no aliases are generated for mx_spi1_init
     ************************************************************* */
 
+  /* *************************************************************
+    TIM2: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_tim2_init
+    ************************************************************* */
+
 /* ########################################################### */
 
 /* ########### Aliases to De-Initialization functions ########### */
@@ -136,6 +150,12 @@ extern "C" {
     Cortex_NVIC: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_cortex_nvic_deinit
+    ************************************************************* */
+
+  /* *************************************************************
+    CRC: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_crc_deinit
     ************************************************************* */
 
   /* *************************************************************
@@ -168,9 +188,21 @@ extern "C" {
       As a result, no aliases are generated for mx_spi1_deinit
     ************************************************************* */
 
+  /* *************************************************************
+    TIM2: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_tim2_deinit
+    ************************************************************* */
+
 /* ########################################################### */
 
 /* ########### Aliases to get HAL handle functions ########### */
+
+  /* *************************************************************
+    CRC: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_crc_gethandle
+    ************************************************************* */
 
   /* ***********************************************************
       gpio_default/EXTI: aliases for EXTI get handle functions
@@ -210,6 +242,12 @@ extern "C" {
     SPI1: No software label has been defined for this peripheral instance
       in the STM32CubeMX2 configuration panel.
       As a result, no aliases are generated for mx_spi1_gethandle
+    ************************************************************* */
+
+  /* *************************************************************
+    TIM2: No software label has been defined for this peripheral instance
+      in the STM32CubeMX2 configuration panel.
+      As a result, no aliases are generated for mx_tim2_gethandle
     ************************************************************* */
 
 /* ########################################################### */
