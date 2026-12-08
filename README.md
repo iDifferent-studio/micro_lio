@@ -4,19 +4,33 @@
 
 Micro LIO is a compact LiDAR-IMU combo sensor module that combines depth
 measurements with inertial data for host-side applications such as mapping
-and localization. It uses an STM32C552KEU6 microcontroller, a VL53L9
-time-of-flight (ToF) sensor, and an LSM6DSV16X IMU. The firmware streams IMU
-samples and either ToF point clouds or raw ToF frames over USB CDC. The ToF
-sensor is triggered from the IMU data-ready timing.
+and localization.
 
-The point cloud is generated on the MCU from the sensor's raw frames. The IMU
-output includes acceleration, angular velocity, and
-quaternion data. The firmware also accepts a USB command to enter the STM32 system
-DFU bootloader.
+## Key Features
+
+- STM32C552KEU6 microcontroller, VL53L9 time-of-flight (ToF) sensor, and LSM6DSV16X IMU.
+- Four-layer PCB with single-sided SMT assembly for low manufacturing cost.
+- USB CDC streaming of IMU data and either ToF point clouds or raw ToF frames.
+- On-device point-cloud generation from raw ToF frames.
+- IMU acceleration, angular velocity, and quaternion output.
+- ToF triggering synchronized to IMU DRDY timing.
+- USB command to enter the STM32 system DFU bootloader.
 
 | Front | Back |
 | --- | --- |
 | ![Micro LIO hardware front](doc_asset/hardware_front.jpg) | ![Micro LIO hardware back](doc_asset/hardware_back.jpg) |
+
+## Mechanical Specs
+
+The board dimensions and mounting-hole positions are compatible with Raspberry
+Pi Camera Modules 1, 2, and 3.
+
+## Demo
+
+![FAST-LIO demo](doc_asset/fast_lio_demo.gif)
+
+This ROS 2 demo uses FAST-LIO to estimate 6-DoF odometry from point-cloud and
+IMU data. ROS2 driver and FAST_LIO config file: [ROS 2 driver repository](https://github.com/iDifferent-studio/micro_lio_ros2_driver).
 
 ## Repository Structure
 
@@ -34,7 +48,7 @@ micro_lio/
 ├── micro_lio_hw/
 │   ├── Design_File/               Altium project, schematic, step 3D model and PCB design
 │   └── fabrication_file/          Gerber, drill, BOM, and placement files
-└── doc_asset/                     Documentation images
+└── doc_asset/                     Documentation images and demo animation
 ```
 
 ## Commands and Configuration Registers
