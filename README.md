@@ -225,6 +225,8 @@ afterward as needed.
 
 ## License
 
+See [LICENSE.md](LICENSE.md) for an overview of the repository's licenses.
+
 The project's original hardware design and fabrication files are licensed
 under CC BY-NC 4.0, subject to third-party rights. The PCB includes graphics
 with their own terms, including a CC BY-SA 4.0 symbol. See the
