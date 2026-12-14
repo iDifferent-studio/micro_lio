@@ -14,6 +14,7 @@
 #define STREAM_RAW_BYTES RAW2PCD_FRAME_SIZE
 #define STREAM_POINTCLOUD_BYTES RAW2PCD_OUTPUT_SIZE
 #define STREAM_TOF_PAYLOAD_CAPACITY ((STREAM_RAW_BYTES > STREAM_POINTCLOUD_BYTES) ? STREAM_RAW_BYTES : STREAM_POINTCLOUD_BYTES)
+#define STREAM_DEPTH_PACKET_SIZE (STREAM_HEADER_SIZE + STREAM_TOF_PAYLOAD_CAPACITY + STREAM_CRC_SIZE)
 #define STREAM_CONTROL_READ_SIZE 64U
 #define STREAM_IMU_QUEUE_SIZE 64U
 #define STREAM_TYPE_IMU 1U
@@ -59,9 +60,9 @@ static uint32_t depth_dropped;
 static stream_imu_t imu_queue[STREAM_IMU_QUEUE_SIZE];
 static volatile uint32_t imu_head;
 static volatile uint32_t imu_tail;
-static uint8_t imu_packet[STREAM_HEADER_SIZE + STREAM_IMU_BYTES + STREAM_CRC_SIZE];
-static uint8_t depth_packet[STREAM_HEADER_SIZE + STREAM_TOF_PAYLOAD_CAPACITY + STREAM_CRC_SIZE];
-static uint8_t response_packet[STREAM_HEADER_SIZE + 3U + RAW2PCD_CALIB_SIZE + STREAM_CRC_SIZE];
+static __ALIGNED(4) uint8_t imu_packet[STREAM_HEADER_SIZE + STREAM_IMU_BYTES + STREAM_CRC_SIZE];
+static uint8_t *depth_packet;
+static __ALIGNED(4) uint8_t response_packet[STREAM_HEADER_SIZE + 3U + RAW2PCD_CALIB_SIZE + STREAM_CRC_SIZE];
 static const float extrinsics[6] = { -0.004216F, 0.005643F, -0.002885F, 0.0F, 0.0F, 0.0F };
 static uint8_t calibration[RAW2PCD_CALIB_SIZE];
 static bool calibration_valid;
@@ -70,6 +71,7 @@ static volatile uint32_t stream_epoch;
 static bool response_pending;
 static bool dfu_after_response;
 static bool depth_pending;
+static bool raw_capture_reserved;
 static uint32_t pending_depth_sequence;
 static uint32_t pending_depth_timestamp;
 static uint16_t pending_depth_size;
@@ -78,10 +80,22 @@ static uint8_t *active_packet;
 static ULONG active_length;
 static uint8_t active_type;
 static uint32_t active_generation;
-static uint8_t control_read_buffer[STREAM_CONTROL_READ_SIZE];
+static __ALIGNED(4) uint8_t control_read_buffer[STREAM_CONTROL_READ_SIZE];
 static uint8_t control_buffer[STREAM_CONTROL_READ_SIZE + STREAM_CONTROL_MAX_SIZE];
 static size_t control_length;
 static bool dfu_requested;
+
+UINT usb_stream_init(void)
+{
+  depth_packet = ux_utility_memory_allocate(UX_ALIGN_8, UX_REGULAR_MEMORY, STREAM_DEPTH_PACKET_SIZE);
+  if(depth_packet == NULL)
+  {
+    usb_stream_error_code = UX_MEMORY_INSUFFICIENT;
+    usb_stream_status = USB_STREAM_ERROR;
+    return UX_MEMORY_INSUFFICIENT;
+  }
+  return UX_SUCCESS;
+}
 
 static void packet_header(uint8_t *packet, uint8_t type, uint16_t length,
                           uint32_t sequence, uint32_t timestamp_us)
@@ -420,37 +434,51 @@ static bool prepare_imu_packet(void)
   return true;
 }
 
-static raw2pcd_status_t submit_tof(uint32_t timestamp_us, const uint8_t *payload, uint16_t size, uint8_t type)
+uint8_t *usb_stream_raw_reserve(void)
+{
+  if(!stream_running || usb_stream_status != USB_STREAM_CONNECTED || depth_pending || raw_capture_reserved)
+    return NULL;
+  raw_capture_reserved = true;
+  return depth_packet + STREAM_HEADER_SIZE;
+}
+
+void usb_stream_raw_release(void)
+{
+  raw_capture_reserved = false;
+}
+
+void usb_stream_raw_drop(void)
+{
+  if(stream_running)
+  {
+    depth_sequence++;
+    depth_dropped++;
+  }
+}
+
+raw2pcd_status_t usb_stream_raw(uint32_t timestamp_us, uint16_t size)
 {
   if(!stream_running)
     return RAW2PCD_OK;
   uint32_t sequence = depth_sequence++;
-  if((payload == NULL) || (size == 0U) || (size > STREAM_TOF_PAYLOAD_CAPACITY))
+  if((size != STREAM_RAW_BYTES) || !raw_capture_reserved || depth_pending)
   {
     depth_dropped++;
     usb_stream_error_code = STREAM_TOF_FORMAT_ERROR;
     usb_stream_status = USB_STREAM_ERROR;
     return RAW2PCD_INVALID_ARGUMENT;
   }
-  if ((usb_stream_status != USB_STREAM_CONNECTED) || depth_pending)
+  if(usb_stream_status != USB_STREAM_CONNECTED)
   {
     depth_dropped++;
     return RAW2PCD_OK;
   }
-  (void)memcpy(depth_packet + STREAM_HEADER_SIZE, payload, size);
   pending_depth_sequence = sequence;
   pending_depth_timestamp = timestamp_us;
   pending_depth_size = size;
-  pending_depth_type = type;
+  pending_depth_type = STREAM_TYPE_RAW;
   depth_pending = true;
   return RAW2PCD_OK;
-}
-
-raw2pcd_status_t usb_stream_raw(uint32_t timestamp_us, const uint8_t *frame, uint16_t size)
-{
-  if(size != STREAM_RAW_BYTES)
-    return submit_tof(timestamp_us, NULL, size, STREAM_TYPE_RAW);
-  return submit_tof(timestamp_us, frame, size, STREAM_TYPE_RAW);
 }
 
 raw2pcd_status_t usb_stream_pointcloud(uint32_t timestamp_us, const uint8_t *frame, uint16_t size)
@@ -465,7 +493,7 @@ raw2pcd_status_t usb_stream_pointcloud(uint32_t timestamp_us, const uint8_t *fra
     usb_stream_status = USB_STREAM_ERROR;
     return RAW2PCD_INVALID_ARGUMENT;
   }
-  if ((usb_stream_status != USB_STREAM_CONNECTED) || depth_pending)
+  if ((usb_stream_status != USB_STREAM_CONNECTED) || depth_pending || raw_capture_reserved)
   {
     depth_dropped++;
     return RAW2PCD_OK;

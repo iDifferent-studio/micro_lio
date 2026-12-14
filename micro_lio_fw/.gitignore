@@ -19,4 +19,4 @@
 /.settings/exported-files.json
 
 # Local USB protocol test
-/tests/usb_stream_test.c
+/tests

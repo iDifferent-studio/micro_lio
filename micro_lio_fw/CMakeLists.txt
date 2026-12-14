@@ -51,6 +51,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
   usb_stream.c
   raw2pcd.c
   middleware/raw2pcd/vl53l9_calib_utils.c
+  middleware/raw2pcd/algo/confidence.c
   middleware/raw2pcd/algo/distance_calibration.c
   middleware/raw2pcd/algo/radial_to_perp.c
 )
@@ -64,12 +65,18 @@ target_include_directories(${CMAKE_PROJECT_NAME} PUBLIC
 )
 
 target_compile_definitions(${CMAKE_PROJECT_NAME} PUBLIC
-  # Add additional defined symbols here
+  # CDC polling I/O uses the application buffers directly.
+  UX_DEVICE_ENDPOINT_BUFFER_OWNER=1
+  UX_DEVICE_CLASS_CDC_ACM_ZERO_COPY
 )
 
 target_compile_options(${CMAKE_PROJECT_NAME} PUBLIC
   # Add additional compiler flags here
 )
+
+if(CMAKE_BUILD_TYPE STREQUAL "debug_GCC_STM32C552KEU6")
+  target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -O2)
+endif()
 
 target_link_options(${CMAKE_PROJECT_NAME} PUBLIC
   # Add additional linker flags here

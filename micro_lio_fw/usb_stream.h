@@ -49,6 +49,7 @@ typedef enum
  * Validate length when resynchronizing after a partial packet.
  * The ToF counter tracks dropped raw/pointcloud frames. ToF sequence is shared
  * across both ToF types; IMU sequence is independent. A busy or disconnected USB drops new frames.
+ * Raw frames are also dropped if the packet buffer is busy when DMA starts.
  * Trigger opportunities skipped while ToF processing is busy are not counted.
  * Host message: "MLIO", version 2, address, argument for addresses below 0xA0,
  * then CRC-32/ISO-HDLC of the preceding bytes (u32). 0x82 writes the ToF mode
@@ -74,6 +75,8 @@ extern volatile uint32_t usb_stream_error_code;
 extern volatile usb_stream_mode_t usb_stream_mode;
 extern volatile uint32_t usb_stream_control_error_code;
 
+/* Call once after USBX system and device initialization, before enabling USB. */
+UINT usb_stream_init(void);
 void usb_stream_activate(void *instance);
 void usb_stream_deactivate(void *instance);
 usb_stream_mode_t usb_stream_get_mode(void);
@@ -83,7 +86,14 @@ uint32_t usb_stream_generation(void);
 int usb_stream_set_calibration(const uint8_t *data, size_t size);
 int usb_stream_crc_selftest(void);
 void usb_stream_imu(uint32_t timestamp_us, const int16_t acc[3], const int16_t gyro[3], const float quaternion[4]);
-raw2pcd_status_t usb_stream_raw(uint32_t timestamp_us, const uint8_t *frame, uint16_t size);
+/* Keep the reserved raw payload until DMA and frame acknowledgement finish,
+ * even if the stream stops or disconnects. Release it after submit or cancellation.
+ * If reservation fails, read elsewhere and count the frame with raw_drop.
+ */
+uint8_t *usb_stream_raw_reserve(void);
+void usb_stream_raw_release(void);
+void usb_stream_raw_drop(void);
+raw2pcd_status_t usb_stream_raw(uint32_t timestamp_us, uint16_t size);
 raw2pcd_status_t usb_stream_pointcloud(uint32_t timestamp_us, const uint8_t *frame, uint16_t size);
 void usb_stream_process(void);
 

@@ -2,6 +2,7 @@
 
 #include "misc.h"
 #include "vl53l9_calib_utils.h"
+#include "algo/confidence.h"
 #include "algo/distance_calibration.h"
 #include "algo/radial_to_perp.h"
 
@@ -15,10 +16,11 @@ _Static_assert(sizeof(float_t) == sizeof(float), "VL53L9 algorithms require floa
 
 static vl53l9_calib_data_t calibration_data;
 static distance_calibration_params_t distance_params;
+static confidence_params_t confidence_params;
 static radial_to_perp_params_t geometry;
-static float depth[RAW2PCD_POINTS];
-static float center_x[RAW2PCD_POINTS];
-static float distortion[RAW2PCD_POINTS];
+static float depth[RAW2PCD_WIDTH];
+static float center_x[RAW2PCD_WIDTH];
+static float distortion[RAW2PCD_WIDTH];
 static float focal;
 static float y_center;
 static bool initialized;
@@ -32,6 +34,7 @@ raw2pcd_status_t raw2pcd_init(uint8_t *calibration, size_t size)
   vl53l9_calib_utils_parse_data(calibration, &calibration_data);
   vl53l9_algo_distance_calibration_init_default_params(&distance_params);
   distance_params.nlc_mode = 1U;
+  vl53l9_algo_confidence_init_default_params(&confidence_params);
   vl53l9_algo_radial_to_perp_init_default_params(&geometry);
   geometry.residual_offset_x = calibration_data.residual_offset_x;
   geometry.residual_offset_y = calibration_data.residual_offset_y;
@@ -60,45 +63,91 @@ raw2pcd_status_t raw2pcd_convert(const uint8_t *frame, size_t frame_size, uint8_
       (metadata.binning != 2U) || (metadata.crop_enable != 0U) || ((metadata.nb_step != 6U) && (metadata.nb_step != 7U)))
     return RAW2PCD_UNSUPPORTED_FRAME;
 
-  for(size_t i = 0U; i < RAW2PCD_POINTS; i++)
+  const uint32_t shots[4] = {
+    (uint32_t)metadata.nb_shot_step1_lsb | ((uint32_t)metadata.nb_shot_step1_mid << 8U) |
+      ((uint32_t)metadata.nb_shot_step1_msb << 16U),
+    (uint32_t)metadata.nb_shot_step4_5_lsb | ((uint32_t)metadata.nb_shot_step4_5_mid << 8U) |
+      ((uint32_t)metadata.nb_shot_step4_5_msb << 16U),
+    (uint32_t)metadata.nb_shot_step6_lsb | ((uint32_t)metadata.nb_shot_step6_mid << 8U) |
+      ((uint32_t)metadata.nb_shot_step6_msb << 16U),
+    (uint32_t)metadata.nb_shot_step7_lsb | ((uint32_t)metadata.nb_shot_step7_mid << 8U) |
+      ((uint32_t)metadata.nb_shot_step7_msb << 16U)
+  };
+  if((metadata.ambient_attenuation >= 32U) || (shots[3] == 0U))
+    return RAW2PCD_UNSUPPORTED_FRAME;
+
+  for(size_t i = 0U; i < RAW2PCD_POINTS / 2U; i++)
   {
-    uint16_t raw_distance = get_u16(frame + 2U * i) & 0x7FFFU;
-    float input = (float)raw_distance;
-    size_t x = i % RAW2PCD_WIDTH;
-    size_t y = i / RAW2PCD_WIDTH;
-    float offset = (float)calibration_data.global_offset + (float)calibration_data.distance_offset[x * RAW2PCD_HEIGHT + y];
-    uint8_t dss = (frame[RAW2PCD_POINTS * 6U + i / 2U] >> ((i % 2U) * 4U)) & 7U;
-    if(raw_distance == 0U)
-      depth[i] = 0.0f;
-    else if(vl53l9_algo_distance_calibration(&input, &offset, &dss, &depth[i], &distance_params, 1U, metadata.nb_step) != 0)
-      return RAW2PCD_ALGORITHM_ERROR;
+    uint8_t dss = frame[RAW2PCD_POINTS * 6U + i];
+    if(((dss & 7U) >= DSS_COEFFS_NB) || (((dss >> 4U) & 7U) >= DSS_COEFFS_NB))
+      return RAW2PCD_UNSUPPORTED_FRAME;
   }
 
-  if(vl53l9_algo_radial_to_perp(depth, depth, center_x, distortion, NULL, &geometry, RAW2PCD_WIDTH, RAW2PCD_HEIGHT, 2U) != 0)
-    return RAW2PCD_ALGORITHM_ERROR;
-
-  for(size_t i = 0U; i < RAW2PCD_POINTS; i++)
+  for(size_t row = 0U; row < RAW2PCD_HEIGHT; row++)
   {
-    uint8_t *point = output + RAW2PCD_POINT_SIZE * i;
-    uint16_t amplitude = get_u16(frame + RAW2PCD_POINTS * 2U + 2U * i);
-    float z = depth[i];
-    float scale = z / (distortion[i] * focal);
-    float x = ((float)(i % RAW2PCD_WIDTH) - center_x[i]) * scale;
-    float y = ((float)(i / RAW2PCD_WIDTH) - y_center) * scale;
-    put_u16(point + 6U, amplitude);
-    if(!isfinite(x) || !isfinite(y) || !isfinite(z) ||
-        (z < 0.5f) || (z > 65535.0f) ||
-        (x < -32767.0f) || (x > 32767.0f) ||
-        (y < -32767.0f) || (y > 32767.0f))
+    for(size_t col = 0U; col < RAW2PCD_WIDTH; col++)
     {
-      put_u16(point, 0U);
-      put_u16(point + 2U, 0U);
-      put_u16(point + 4U, 0U);
-      continue;
+      size_t i = row * RAW2PCD_WIDTH + col;
+      uint16_t raw_distance = get_u16(frame + 2U * i) & 0x7FFFU;
+      float input = (float)raw_distance;
+      float offset = (float)calibration_data.global_offset + (float)calibration_data.distance_offset[col * RAW2PCD_HEIGHT + row];
+      uint8_t dss = (frame[RAW2PCD_POINTS * 6U + i / 2U] >> ((i % 2U) * 4U)) & 7U;
+      if(raw_distance == 0U)
+        depth[col] = 0.0f;
+      else if(vl53l9_algo_distance_calibration(&input, &offset, &dss, &depth[col], &distance_params, 1U, metadata.nb_step) != 0)
+        return RAW2PCD_ALGORITHM_ERROR;
     }
-    put_u16(point, (uint16_t)(int16_t)lroundf(x));
-    put_u16(point + 2U, (uint16_t)(int16_t)lroundf(y));
-    put_u16(point + 4U, (uint16_t)lroundf(z));
+
+    radial_to_perp_params_t row_geometry = geometry;
+    /* Preserve the full-frame optical center when ST processes a one-row image. */
+    row_geometry.residual_offset_y += 2.0f * (float)(RAW2PCD_HEIGHT - 1U) - 4.0f * (float)row;
+    if(vl53l9_algo_radial_to_perp(depth, depth, center_x, distortion, NULL, &row_geometry,
+                                   RAW2PCD_WIDTH, 1U, 2U) != 0)
+      return RAW2PCD_ALGORITHM_ERROR;
+
+    for(size_t col = 0U; col < RAW2PCD_WIDTH; col++)
+    {
+      size_t i = row * RAW2PCD_WIDTH + col;
+      uint8_t *point = output + RAW2PCD_POINT_SIZE * i;
+      uint16_t amplitude = get_u16(frame + RAW2PCD_POINTS * 2U + 2U * i);
+      float z = depth[col];
+      float scale = z / (distortion[col] * focal);
+      float x = ((float)col - center_x[col]) * scale;
+      float y = ((float)row - y_center) * scale;
+      put_u16(point + 6U, amplitude);
+      if(!isfinite(x) || !isfinite(y) || !isfinite(z) ||
+          (z < 0.5f) || (z > 65535.0f) ||
+          (x < -32767.0f) || (x > 32767.0f) ||
+          (y < -32767.0f) || (y > 32767.0f) || (amplitude == 0U))
+      {
+        put_u16(point, 0U);
+        put_u16(point + 2U, 0U);
+        put_u16(point + 4U, 0U);
+        continue;
+      }
+      uint8_t dss = (frame[RAW2PCD_POINTS * 6U + i / 2U] >> ((i % 2U) * 4U)) & 7U;
+      float ambient = (float)get_u16(frame + RAW2PCD_POINTS * 4U + 2U * i);
+      float signal = (float)amplitude;
+      bool main_step = (get_u16(frame + 2U * i) & 0x8000U) != 0U;
+      float effective_spads = (metadata.nb_step == 6U) ?
+        calibration_data.dss_long_effective_spad[dss] : calibration_data.dss_short_effective_spad[dss];
+      float confidence, threshold, xtalk;
+      bool valid;
+      if(vl53l9_algo_confidence(&ambient, &signal, &main_step, &effective_spads, NULL,
+                                 &confidence, &threshold, &valid, &xtalk, &confidence_params,
+                                 1U, metadata.nb_step, metadata.ambient_attenuation, shots) != 0)
+        return RAW2PCD_ALGORITHM_ERROR;
+      if(!valid || !isfinite(confidence) || !isfinite(threshold))
+      {
+        put_u16(point, 0U);
+        put_u16(point + 2U, 0U);
+        put_u16(point + 4U, 0U);
+        continue;
+      }
+      put_u16(point, (uint16_t)(int16_t)lroundf(x));
+      put_u16(point + 2U, (uint16_t)(int16_t)lroundf(y));
+      put_u16(point + 4U, (uint16_t)lroundf(z));
+    }
   }
   return RAW2PCD_OK;
 }

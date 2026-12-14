@@ -174,17 +174,10 @@ static void imu_align_to_tof(const int16_t input[3], int16_t output[3])
 
 static void imu_align_quaternion_to_tof(float quaternion[4])
 {
-  // const float half_sqrt_two = 0.7071067811865475f;
   const float x = quaternion[0];
   const float y = quaternion[1];
   const float z = quaternion[2];
   const float w = quaternion[3];
-
-  /* q_world_tof = q_world_imu * q_imu_tof, with q_imu_tof at +90 degrees. */
-  // quaternion[0] = (x + y) * half_sqrt_two;
-  // quaternion[1] = (y - x) * half_sqrt_two;
-  // quaternion[2] = (z + w) * half_sqrt_two;
-  // quaternion[3] = (w - z) * half_sqrt_two;
 
   /* q(-90°) * q_imu * q(+90°) */
   quaternion[0] = y;
@@ -334,7 +327,7 @@ static int tof_dma_failure_handler(void)
       HAL_Delay(1);
     }
   }
-  /* The bus and static frame buffer remain reserved even if abort times out. */
+  /* The bus and DMA destination remain reserved even if abort times out. */
   return (-1);
 }
 
@@ -524,6 +517,8 @@ static int usb_init(void)
   RESULT_CHECK(usb_status != UX_SUCCESS);
   usb_status = app_usbx_device_init();
   RESULT_CHECK(usb_status != UX_SUCCESS);
+  usb_status = usb_stream_init();
+  RESULT_CHECK(usb_status != UX_SUCCESS);
   hal_pcd_handle_t *usb_pcd = mx_usb_drd_fs_device_init();
   RESULT_CHECK((usb_pcd == NULL) || (HAL_PCD_GetState(usb_pcd) != HAL_PCD_STATE_IDLE));
   RESULT_CHECK((HAL_PCD_PMAConfig(usb_pcd, 0x00U, HAL_PCD_SNG_BUF, 0x40U) != HAL_OK) ||
@@ -569,6 +564,8 @@ int main(void)
   
   uint32_t tof_dma_tick = 0U;
   tof_dma_state_t tof_dma_state = TOF_DMA_IDLE;
+  uint8_t *tof_dma_buffer = tof_raw_frame;
+  bool tof_dma_raw_reserved = false;
 
   while (1)
   {
@@ -607,7 +604,19 @@ int main(void)
           if(frame_ready != 0U)
           {
             RESULT_CHECK_TOF_TRG(tof_trigger_state != TOF_TRIGGER_WAIT_FRAME);
-            if(vl53l9_get_frame_async(&device[0], tof_raw_frame, tof_frame_size) != VL53L9_ERROR_NONE)
+            tof_dma_buffer = tof_raw_frame;
+            tof_dma_raw_reserved = false;
+            if((tof_capture_mode == USB_STREAM_MODE_RAW) && usb_stream_is_running() &&
+               (tof_trigger_stream_generation == usb_stream_generation()))
+            {
+              uint8_t *raw_buffer = usb_stream_raw_reserve();
+              if(raw_buffer != NULL)
+              {
+                tof_dma_buffer = raw_buffer;
+                tof_dma_raw_reserved = true;
+              }
+            }
+            if(vl53l9_get_frame_async(&device[0], tof_dma_buffer, tof_frame_size) != VL53L9_ERROR_NONE)
               return tof_dma_failure_handler();
             tof_dma_tick = HAL_GetTick();
             tof_dma_state = TOF_DMA_READING;
@@ -625,16 +634,27 @@ int main(void)
         if(dma_status == PLATFORM_I3C_ASYNC_COMPLETE)
         {
           tof_dma_state = TOF_DMA_IDLE;
-          RESULT_CHECK_TOF_TRG(vl53l9_get_frame_async_ack(&device[0], tof_raw_frame, tof_frame_size) != VL53L9_ERROR_NONE);
+          RESULT_CHECK_TOF_TRG(vl53l9_get_frame_async_ack(&device[0], tof_dma_buffer, tof_frame_size) != VL53L9_ERROR_NONE);
           RESULT_CHECK_TOF_TRG(tof_sync_low);
           if(usb_stream_is_running() && tof_trigger_stream_generation == usb_stream_generation())
           {
             uint32_t tof_timestamp_us = tof_trigger_tick + tof_exposure_half_us;
-            pointcloud_status = (tof_capture_mode == USB_STREAM_MODE_RAW) ?
-                                usb_stream_raw(tof_timestamp_us, tof_raw_frame, tof_frame_size) :
-                                usb_stream_pointcloud(tof_timestamp_us, tof_raw_frame, tof_frame_size);
+            if(tof_capture_mode == USB_STREAM_MODE_RAW)
+            {
+              if(tof_dma_raw_reserved)
+                pointcloud_status = usb_stream_raw(tof_timestamp_us, tof_frame_size);
+              else
+              {
+                usb_stream_raw_drop();
+                pointcloud_status = RAW2PCD_OK;
+              }
+            }
+            else
+              pointcloud_status = usb_stream_pointcloud(tof_timestamp_us, tof_dma_buffer, tof_frame_size);
             RESULT_CHECK_TOF_TRG(pointcloud_status != RAW2PCD_OK);
           }
+          if(tof_dma_raw_reserved)
+            usb_stream_raw_release();
 
           ENTER_CRITICAL();
           bool trigger_ready_bool_result = (tof_trigger_state == TOF_TRIGGER_WAIT_FRAME);

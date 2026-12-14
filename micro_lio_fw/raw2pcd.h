@@ -25,10 +25,11 @@ typedef enum
 raw2pcd_status_t raw2pcd_init(uint8_t *calibration, size_t size);
 
 /* Output is row-major little-endian int16 x, int16 y, uint16 z in mm,
- * followed by uint16 raw amplitude. z == 0 marks a zero or out-of-range point.
- * No confidence, temporal denoising, or ST validity filters are applied.
+ * followed by uint16 raw amplitude. z == 0 marks an invalid or low-confidence
+ * point. ST confidence filtering is applied without temporal denoising.
  * Positive z does not guarantee a reliable measurement.
- * The raw frame and output must not overlap. This function is not reentrant.
+ * The raw frame and output must not overlap. Conversion uses row-sized
+ * working buffers and is not reentrant.
  */
 raw2pcd_status_t raw2pcd_convert(const uint8_t *frame, size_t frame_size, uint8_t *output, size_t output_size);
 
