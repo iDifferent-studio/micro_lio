@@ -32,6 +32,15 @@ Pi Camera Modules 1, 2, and 3.
 This ROS 2 demo uses FAST-LIO to estimate 6-DoF odometry from point-cloud and
 IMU data. ROS2 driver and FAST_LIO config file: [ROS 2 driver repository](https://github.com/iDifferent-studio/micro_lio_ros2_driver).
 
+## Online pointcloud preview and DFU tool
+
+URL：[micro_lio studio](https://idifferent-studio.github.io/micro_lio/micro_lio_studio_web.html).
+
+This browser-based tool visualizes live 3D point clouds and IMU attitude, and
+provides controls for USB serial communication and STM32 firmware flashing via
+WebUSB DFU. Hardware access requires a browser that supports WebSerial and
+WebUSB.
+
 ## Repository Structure
 
 ```text
