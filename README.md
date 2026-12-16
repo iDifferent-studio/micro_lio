@@ -34,6 +34,8 @@ IMU data. ROS2 driver and FAST_LIO config file: [ROS 2 driver repository](https:
 
 ## Online pointcloud preview and DFU tool
 
+![FAST-LIO demo](doc_asset/micro_lio_studio.png)
+
 URL：[micro_lio studio](https://idifferent-studio.github.io/micro_lio/micro_lio_studio_web.html).
 
 This browser-based tool visualizes live 3D point clouds and IMU attitude, and
