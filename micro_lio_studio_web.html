@@ -1,0 +1,1055 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>micro_lio Studio - 3D Pointcloud Preview & WebDFU</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: rgba(22, 26, 35, 0.90);
+      --border: #2c3344;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --danger: #ef4444;
+      --ok: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+    }
+    #gl-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+    }
+    #gl-canvas:active { cursor: grabbing; }
+    #hud {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      width: 330px;
+      max-height: calc(100vh - 28px);
+      overflow-y: auto;
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 10;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.45);
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+    .header h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.4px; }
+    .badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 99px;
+      background: #21262d;
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .badge.connected {
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--ok);
+      border-color: rgba(16, 185, 129, 0.4);
+    }
+    .section-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .btn-row { display: flex; gap: 6px; }
+    button {
+      flex: 1;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #1f2532;
+      color: var(--text);
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    button:hover:not(:disabled) { background: #2b3344; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    button.ok { background: var(--ok); border-color: var(--ok); color: #091510; }
+    button.disconnect { background: var(--danger); border-color: var(--danger); color: #fff; }
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      background: #131720;
+      padding: 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .control-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    select, input[type="range"], input[type="text"] {
+      background: #161b22;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 4px 6px;
+      font-size: 12px;
+    }
+    input[type="range"] { width: 135px; padding: 0; }
+    .stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #131720;
+      padding: 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      font-size: 11px;
+    }
+    .stat-item span { display: block; color: var(--muted); margin-bottom: 1px; }
+    .stat-item strong { font-size: 12px; color: var(--text); }
+    .progress-bar {
+      width: 100%;
+      height: 6px;
+      background: #21262d;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.1s;
+    }
+    #log-box {
+      height: 76px;
+      overflow-y: auto;
+      background: #0b0e14;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 5px 7px;
+      font-size: 10px;
+      color: var(--muted);
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    #imu-overlay {
+      position: absolute;
+      bottom: 16px;
+      right: 16px;
+      width: 160px;
+      height: 160px;
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      z-index: 10;
+      overflow: hidden;
+    }
+    #imu-canvas { width: 160px; height: 160px; display: block; }
+    #imu-label {
+      position: absolute;
+      top: 8px;
+      left: 10px;
+      font-size: 11px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    #imu-vals {
+      position: absolute;
+      bottom: 6px;
+      left: 10px;
+      right: 10px;
+      font-size: 10px;
+      color: var(--text);
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+
+  <!-- Floating control panel -->
+  <div id="hud">
+    <div class="header">
+      <h1>micro_lio Studio (ptoto-v2)</h1>
+      <span id="status-badge" class="badge">Disconnected</span>
+    </div>
+
+    <button id="btn-connect" class="primary">Connect Device</button>
+    <div class="btn-row">
+      <button id="btn-start" class="ok" disabled>Start Stream</button>
+      <button id="btn-stop" disabled>Stop Stream</button>
+      <button id="btn-ext" disabled>Extrinsics</button>
+    </div>
+
+    <div class="control-group">
+      <div class="control-row">
+        <label>Color Mode</label>
+        <select id="color-mode">
+          <option value="depth">Depth (Depth Turbo)</option>
+          <option value="reflectance">Signal Amplitude (Amplitude)</option>
+        </select>
+      </div>
+      <div class="control-row">
+        <label>Max Range: <span id="max-range-val">5.0</span> m</label>
+        <input type="range" id="max-range" min="0.5" max="8.8" step="0.1" value="5.0" />
+      </div>
+      <div class="control-row">
+        <label>Point Size: <span id="point-size-val">4.0</span> px</label>
+        <input type="range" id="point-size" min="1.5" max="12.0" step="0.5" value="4.0" />
+      </div>
+      <div class="control-row">
+        <label>Rotate Point Cloud with IMU</label>
+        <input type="checkbox" id="imu-rotate" checked />
+      </div>
+      <div class="btn-row">
+        <button id="btn-reset-cam">Reset 3D View</button>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat-item"><span>Valid Points</span><strong id="stat-points">0 / 2268</strong></div>
+      <div class="stat-item"><span>Point Cloud Rate (PCD Hz)</span><strong id="stat-pcd-fps">0.0 Hz</strong></div>
+      <div class="stat-item"><span>IMU Rate</span><strong id="stat-imu-fps">0 Hz</strong></div>
+      <div class="stat-item"><span>Dropped Packets (IMU/ToF)</span><strong id="stat-errors">0 / 0</strong></div>
+    </div>
+
+    <!-- WebDFU firmware flashing -->
+    <div class="control-group">
+      <div class="section-title">USB DFU Firmware Flashing (STM32)</div>
+      <div class="btn-row">
+        <button id="btn-dfu-req" disabled title="Send command 0xAF to reboot into the bootloader">Enter DFU Mode</button>
+      </div>
+      <input type="file" id="fw-file" accept=".bin,.hex" style="font-size:11px;" />
+      <div class="control-row">
+        <label>Start Address</label>
+        <input type="text" id="dfu-addr" value="0x08000000" style="width:120px;" />
+      </div>
+      <button id="btn-dfu-flash" class="primary">Select DFU Device and Flash</button>
+      <div class="progress-bar"><div class="progress-fill" id="dfu-progress"></div></div>
+      <div id="dfu-status" style="font-size:10px;color:var(--muted);">Supports .bin or Intel .hex firmware</div>
+    </div>
+
+    <div id="log-box"></div>
+  </div>
+
+  <!-- IMU attitude widget -->
+  <div id="imu-overlay">
+    <div id="imu-label">IMU Attitude</div>
+    <canvas id="imu-canvas" width="160" height="160"></canvas>
+    <div id="imu-vals">
+      <span id="val-r">R:0°</span>
+      <span id="val-p">P:0°</span>
+      <span id="val-y">Y:0°</span>
+    </div>
+  </div>
+
+  <script>
+    const logBox = document.getElementById('log-box');
+    function log(msg) {
+      const t = new Date().toLocaleTimeString('en-US', { hour12: false });
+      logBox.textContent += `[${t}] ${msg}\n`;
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    // =========================================================================
+    // 1. Lightweight 3D matrix and quaternion math library (zero external dependencies)
+    // =========================================================================
+    function mat4Perspective(fovRad, aspect, near, far) {
+      const f = 1.0 / Math.tan(fovRad / 2);
+      const nf = 1 / (near - far);
+      return new Float32Array([
+        f / aspect, 0, 0, 0,
+        0, f, 0, 0,
+        0, 0, (far + near) * nf, -1,
+        0, 0, (2 * far * near) * nf, 0
+      ]);
+    }
+
+    function mat4LookAt(eye, target, up) {
+      let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+      let len = Math.hypot(zx, zy, zz) || 1;
+      zx /= len; zy /= len; zz /= len;
+
+      let xx = up[1] * zz - up[2] * zy;
+      let xy = up[2] * zx - up[0] * zz;
+      let xz = up[0] * zy - up[1] * zx;
+      len = Math.hypot(xx, xy, xz) || 1;
+      xx /= len; xy /= len; xz /= len;
+
+      const yx = zy * xz - zz * xy;
+      const yy = zz * xx - zx * xz;
+      const yz = zx * xy - zy * xx;
+
+      return new Float32Array([
+        xx, yx, zx, 0,
+        xy, yy, zy, 0,
+        xz, yz, zz, 0,
+        -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+        -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+        -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+        1
+      ]);
+    }
+
+    function mat4Multiply(a, b) {
+      const out = new Float32Array(16);
+      for (let c = 0; c < 4; c++) {
+        for (let r = 0; r < 4; r++) {
+          out[c * 4 + r] =
+            a[0 * 4 + r] * b[c * 4 + 0] +
+            a[1 * 4 + r] * b[c * 4 + 1] +
+            a[2 * 4 + r] * b[c * 4 + 2] +
+            a[3 * 4 + r] * b[c * 4 + 3];
+        }
+      }
+      return out;
+    }
+
+    function mat4FromQuat(qx, qy, qz, qw) {
+      const x2 = qx + qx, y2 = qy + qy, z2 = qz + qz;
+      const xx = qx * x2, xy = qx * y2, xz = qx * z2;
+      const yy = qy * y2, yz = qy * z2, zz = qz * z2;
+      const wx = qw * x2, wy = qw * y2, wz = qw * z2;
+      return new Float32Array([
+        1 - (yy + zz), xy + wz, xz - wy, 0,
+        xy - wz, 1 - (xx + zz), yz + wx, 0,
+        xz + wy, yz - wx, 1 - (xx + yy), 0,
+        0, 0, 0, 1
+      ]);
+    }
+
+    const MAT4_IDENTITY = new Float32Array([
+      1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1
+    ]);
+
+    // =========================================================================
+    // 2. Native WebGL 3D rendering engine (grid + axes + 2268-point cloud + orbit camera)
+    // =========================================================================
+    const canvas = document.getElementById('gl-canvas');
+    const gl = canvas.getContext('webgl', { antialias: true });
+
+    const VS_SRC = `
+      attribute vec3 aPos;
+      attribute vec3 aColor;
+      uniform mat4 uMVP;
+      uniform float uPointSize;
+      varying vec3 vColor;
+      void main() {
+        gl_Position = uMVP * vec4(aPos, 1.0);
+        gl_PointSize = uPointSize;
+        vColor = aColor;
+      }
+    `;
+    const FS_SRC = `
+      precision mediump float;
+      varying vec3 vColor;
+      uniform bool uRoundPoint;
+      void main() {
+        if (uRoundPoint) {
+          vec2 c = gl_PointCoord - vec2(0.5);
+          if (dot(c, c) > 0.25) discard;
+        }
+        gl_FragColor = vec4(vColor, 1.0);
+      }
+    `;
+
+    function compileShader(type, src) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return s;
+    }
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, VS_SRC));
+    gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, FS_SRC));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    const locPos = gl.getAttribLocation(prog, 'aPos');
+    const locCol = gl.getAttribLocation(prog, 'aColor');
+    const locMVP = gl.getUniformLocation(prog, 'uMVP');
+    const locPtSize = gl.getUniformLocation(prog, 'uPointSize');
+    const locRound = gl.getUniformLocation(prog, 'uRoundPoint');
+
+    // Build static vertices for the grid and axes
+    const linePos = [];
+    const lineCol = [];
+    const gridSize = 3.0, step = 0.5;
+    for (let i = -gridSize; i <= gridSize + 0.001; i += step) {
+      const isMain = Math.abs(i) < 0.001;
+      const c = isMain ? [0.22, 0.26, 0.35] : [0.12, 0.15, 0.20];
+      linePos.push(i, 0, -gridSize, i, 0, gridSize);
+      lineCol.push(...c, ...c);
+      linePos.push(-gridSize, 0, i, gridSize, 0, i);
+      lineCol.push(...c, ...c);
+    }
+    // Three-color axes at the origin (X red, Y green, Z blue)
+    linePos.push(
+      0, 0.002, 0, 0.35, 0.002, 0,
+      0, 0.002, 0, 0, 0.35, 0,
+      0, 0.002, 0, 0, 0.002, 0.35
+    );
+    lineCol.push(
+      1, 0.3, 0.3, 1, 0.3, 0.3,
+      0.3, 1, 0.4, 0.3, 1, 0.4,
+      0.3, 0.6, 1, 0.3, 0.6, 1
+    );
+
+    const gridPosBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, gridPosBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(linePos), gl.STATIC_DRAW);
+
+    const gridColBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, gridColBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lineCol), gl.STATIC_DRAW);
+    const gridVertexCount = linePos.length / 3;
+
+    // Dynamic point cloud buffers (2268 points)
+    const ZONE_COUNT = 2268;
+    const pcdPosArr = new Float32Array(ZONE_COUNT * 3);
+    const pcdColArr = new Float32Array(ZONE_COUNT * 3);
+    let activePointCount = 0;
+
+    const pcdPosBuf = gl.createBuffer();
+    const pcdColBuf = gl.createBuffer();
+
+    // Orbit camera control state
+    let camYaw = -0.65, camPitch = 0.45, camDist = 3.2;
+    let camTarget = [0, 0, 0];
+    let isDragging = false, dragBtn = 0, lastX = 0, lastY = 0;
+
+    canvas.addEventListener('mousedown', (e) => {
+      isDragging = true; dragBtn = e.button; lastX = e.clientX; lastY = e.clientY;
+    });
+    window.addEventListener('mouseup', () => isDragging = false);
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      if (dragBtn === 0) {
+        // Left button: orbit
+        camYaw -= dx * 0.007;
+        camPitch = Math.max(-1.45, Math.min(1.45, camPitch + dy * 0.007));
+      } else {
+        // Right/middle button: pan along the current screen-right and screen-up vectors
+        const panSpeed = 0.002 * camDist;
+        const cosY = Math.cos(camYaw), sinY = Math.sin(camYaw);
+        const cosP = Math.cos(camPitch), sinP = Math.sin(camPitch);
+
+        // Screen-right vector
+        const rx = cosY;
+        const ry = 0;
+        const rz = -sinY;
+
+        // Screen-up vector (Up = Forward × Right)
+        const ux = -sinP * sinY;
+        const uy = cosP;
+        const uz = -sinP * cosY;
+
+        // Dragging right moves the object right (the target moves left, subtract rx); dragging down moves the object down (the target moves up, add ux/uy/uz).
+        camTarget[0] += (-dx * rx + dy * ux) * panSpeed;
+        camTarget[1] += (-dx * ry + dy * uy) * panSpeed;
+        camTarget[2] += (-dx * rz + dy * uz) * panSpeed;
+      }
+    });
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      camDist = Math.max(0.3, Math.min(20.0, camDist * (e.deltaY > 0 ? 1.1 : 0.9)));
+    }, { passive: false });
+
+    document.getElementById('btn-reset-cam').addEventListener('click', () => {
+      camYaw = -0.65; camPitch = 0.45; camDist = 3.2; camTarget = [0, 0, 0];
+    });
+
+    // 2D perspective rendering of the IMU attitude widget
+    const imuCanvas = document.getElementById('imu-canvas');
+    const imuCtx = imuCanvas.getContext('2d');
+    let currentQuat = [0, 0, 0, 1]; // x, y, z, w
+    let pcdQuat = [0, 0, 0, 1];
+
+    function drawImuWidget() {
+      imuCtx.clearRect(0, 0, 160, 160);
+      const [qx, qy, qz, qw] = currentQuat;
+      const m = mat4FromQuat(qx, qy, qz, qw);
+      const cx = 80, cy = 78, scale = 42;
+      const project = (x, y, z) => {
+        const rx = m[0]*x + m[4]*y + m[8]*z;
+        const ry = m[1]*x + m[5]*y + m[9]*z;
+        const rz = m[2]*x + m[6]*y + m[10]*z;
+        // Fixed oblique top-down projection
+        const px = rx * 0.86 - rz * 0.5;
+        const py = ry * 0.85 + (rx * 0.5 + rz * 0.86) * 0.35;
+        return [cx + px * scale, cy - py * scale];
+      };
+      const o = project(0, 0, 0);
+      const axes = [
+        { p: project(1, 0, 0), c: '#ef4444' },
+        { p: project(0, 1, 0), c: '#10b981' },
+        { p: project(0, 0, 1), c: '#3b82f6' }
+      ];
+      // Draw the rectangular circuit board outline
+      const pts = [
+        project(-0.6, 0, -0.45), project(0.6, 0, -0.45),
+        project(0.6, 0, 0.45),   project(-0.6, 0, 0.45)
+      ];
+      imuCtx.fillStyle = 'rgba(59, 130, 246, 0.18)';
+      imuCtx.strokeStyle = '#3b82f6';
+      imuCtx.lineWidth = 1.5;
+      imuCtx.beginPath();
+      imuCtx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < 4; i++) imuCtx.lineTo(pts[i][0], pts[i][1]);
+      imuCtx.closePath();
+      imuCtx.fill();
+      imuCtx.stroke();
+
+      for (const a of axes) {
+        imuCtx.strokeStyle = a.c;
+        imuCtx.lineWidth = 2.2;
+        imuCtx.beginPath();
+        imuCtx.moveTo(o[0], o[1]);
+        imuCtx.lineTo(a.p[0], a.p[1]);
+        imuCtx.stroke();
+      }
+    }
+
+    let pointSizePx = 4.0;
+    let useImuRotate = true;
+
+    function renderLoop() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.floor(canvas.clientWidth * dpr);
+      const h = Math.floor(canvas.clientHeight * dpr);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w; canvas.height = h;
+      }
+      gl.viewport(0, 0, w, h);
+      gl.clearColor(0.059, 0.067, 0.090, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST);
+
+      const eye = [
+        camTarget[0] + camDist * Math.cos(camPitch) * Math.sin(camYaw),
+        camTarget[1] + camDist * Math.sin(camPitch),
+        camTarget[2] + camDist * Math.cos(camPitch) * Math.cos(camYaw)
+      ];
+      const proj = mat4Perspective(55 * Math.PI / 180, w / Math.max(1, h), 0.05, 50.0);
+      const view = mat4LookAt(eye, camTarget, [0, 1, 0]);
+      const vp = mat4Multiply(proj, view);
+
+      // 1. Draw the ground grid and axes
+      gl.uniformMatrix4fv(locMVP, false, vp);
+      gl.uniform1f(locPtSize, 1.0);
+      gl.uniform1i(locRound, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, gridPosBuf);
+      gl.enableVertexAttribArray(locPos);
+      gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, gridColBuf);
+      gl.enableVertexAttribArray(locCol);
+      gl.vertexAttribPointer(locCol, 3, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.LINES, 0, gridVertexCount);
+
+      // 2. Draw the live point cloud
+      if (activePointCount > 0) {
+        const model = useImuRotate
+          ? mat4FromQuat(pcdQuat[0], pcdQuat[1], pcdQuat[2], pcdQuat[3])
+          : MAT4_IDENTITY;
+        const mvp = mat4Multiply(vp, model);
+        gl.uniformMatrix4fv(locMVP, false, mvp);
+        gl.uniform1f(locPtSize, pointSizePx * dpr);
+        gl.uniform1i(locRound, 1);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, pcdPosBuf);
+        gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, pcdColBuf);
+        gl.vertexAttribPointer(locCol, 3, gl.FLOAT, false, 0, 0);
+        gl.drawArrays(gl.POINTS, 0, activePointCount);
+      }
+
+      drawImuWidget();
+      requestAnimationFrame(renderLoop);
+    }
+    renderLoop();
+
+    // =========================================================================
+    // 3. micro_lio Protocol v2 parsing and CRC-32/ISO-HDLC
+    // =========================================================================
+    const PROTO = {
+      VERSION: 0x02,
+      HEADER_LEN: 24,
+      CRC_LEN: 4,
+      TYPE_IMU: 1,
+      TYPE_RAW_TOF: 2,
+      TYPE_PCD: 3,
+      TYPE_RESP: 4,
+      ZONE_COUNT: 2268,
+      BYTES_PER_POINT: 8
+    };
+
+    const CRC32_TABLE = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      CRC32_TABLE[i] = c >>> 0;
+    }
+
+    function crc32(bytes, start = 0, end = bytes.length) {
+      let crc = 0xFFFFFFFF;
+      for (let i = start; i < end; i++) {
+        crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+      }
+      return (crc ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    function buildCommandPacket(address, arg = null) {
+      const hasArg = address < 0xA0;
+      const payloadLen = hasArg ? 7 : 6;
+      const buf = new Uint8Array(payloadLen + 4);
+      buf[0] = 0x4D; buf[1] = 0x4C; buf[2] = 0x49; buf[3] = 0x4F;
+      buf[4] = PROTO.VERSION;
+      buf[5] = address;
+      if (hasArg) buf[6] = arg & 0xFF;
+      new DataView(buf.buffer).setUint32(payloadLen, crc32(buf, 0, payloadLen), true);
+      return buf;
+    }
+
+    function valueToRGB(t, outArr, offset) {
+      t = Math.max(0, Math.min(1, t));
+      outArr[offset]     = Math.max(0, Math.min(1, 1.5 - Math.abs(4 * t - 3)));
+      outArr[offset + 1] = Math.max(0, Math.min(1, 1.5 - Math.abs(4 * t - 2)));
+      outArr[offset + 2] = Math.max(0, Math.min(1, 1.5 - Math.abs(4 * t - 1)));
+    }
+
+    let maxRangeM = 5.0;
+    let colorMode = 'depth';
+    let pcdCount = 0, imuCount = 0;
+    let rxBuffer = new Uint8Array(65536);
+    let rxLen = 0;
+
+    function appendBytes(chunk) {
+      if (rxLen + chunk.length > rxBuffer.length) {
+        const next = new Uint8Array((rxLen + chunk.length) * 2);
+        next.set(rxBuffer.subarray(0, rxLen));
+        rxBuffer = next;
+      }
+      rxBuffer.set(chunk, rxLen);
+      rxLen += chunk.length;
+      parseFrames();
+    }
+
+    function parseFrames() {
+      let offset = 0;
+      while (rxLen - offset >= PROTO.HEADER_LEN + PROTO.CRC_LEN) {
+        if (
+          rxBuffer[offset] !== 0x4D || rxBuffer[offset + 1] !== 0x4C ||
+          rxBuffer[offset + 2] !== 0x49 || rxBuffer[offset + 3] !== 0x4F
+        ) {
+          offset++;
+          continue;
+        }
+        const version = rxBuffer[offset + 4];
+        const pktType = rxBuffer[offset + 5];
+        const payloadLen = rxBuffer[offset + 6] | (rxBuffer[offset + 7] << 8);
+        const totalLen = PROTO.HEADER_LEN + payloadLen + PROTO.CRC_LEN;
+
+        if (version !== PROTO.VERSION || pktType < 1 || pktType > 4 || payloadLen > 32768) {
+          offset += 1;
+          continue;
+        }
+        if (rxLen - offset < totalLen) break;
+
+        const dv = new DataView(rxBuffer.buffer, rxBuffer.byteOffset + offset, totalLen);
+        const expectedCrc = dv.getUint32(PROTO.HEADER_LEN + payloadLen, true);
+        const actualCrc = crc32(rxBuffer, offset, offset + PROTO.HEADER_LEN + payloadLen);
+        if (expectedCrc !== actualCrc) {
+          offset += 4;
+          continue;
+        }
+
+        const imuDrops = dv.getUint32(16, true);
+        const tofDrops = dv.getUint32(20, true);
+        document.getElementById('stat-errors').textContent = `${imuDrops} / ${tofDrops}`;
+
+        const payload = rxBuffer.subarray(offset + PROTO.HEADER_LEN, offset + PROTO.HEADER_LEN + payloadLen);
+        if (pktType === PROTO.TYPE_PCD) handlePointCloudPacket(payload);
+        else if (pktType === PROTO.TYPE_IMU) handleImuPacket(payload);
+        else if (pktType === PROTO.TYPE_RESP) handleCommandResponse(payload);
+
+        offset += totalLen;
+      }
+      if (offset > 0) {
+        rxBuffer.copyWithin(0, offset, rxLen);
+        rxLen -= offset;
+      }
+    }
+
+    function handlePointCloudPacket(payload) {
+      const dv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+      const count = Math.min(PROTO.ZONE_COUNT, Math.floor(dv.byteLength / PROTO.BYTES_PER_POINT));
+      let valid = 0;
+
+      for (let i = 0; i < count; i++) {
+        const base = i * PROTO.BYTES_PER_POINT;
+        const x_mm = dv.getInt16(base, true);
+        const y_mm = dv.getInt16(base + 2, true);
+        const z_mm = dv.getUint16(base + 4, true);
+        const amp  = dv.getUint16(base + 6, true);
+        const z_m = z_mm * 0.001;
+
+        if (z_mm === 0 || z_m > maxRangeM) continue;
+        pcdPosArr[valid * 3 + 2] =  x_mm * 0.001;
+        pcdPosArr[valid * 3 + 0] =  y_mm * 0.001;
+        pcdPosArr[valid * 3 + 1] =  z_m;
+
+        const normVal = colorMode === 'depth' ? (z_m / maxRangeM) : Math.min(1.0, amp / 2000.0);
+        valueToRGB(normVal, pcdColArr, valid * 3);
+        valid++;
+      }
+
+      activePointCount = valid;
+      pcdQuat = [...currentQuat]; // Update the point cloud attitude only when a new point cloud arrives
+      gl.bindBuffer(gl.ARRAY_BUFFER, pcdPosBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, pcdPosArr.subarray(0, valid * 3), gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, pcdColBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, pcdColArr.subarray(0, valid * 3), gl.DYNAMIC_DRAW);
+
+      pcdCount++;
+      document.getElementById('stat-points').textContent = `${valid} / ${PROTO.ZONE_COUNT}`;
+    }
+
+    function handleImuPacket(payload) {
+      if (payload.byteLength < 28) return;
+      const dv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+      const qz = dv.getFloat32(12, true);
+      const qx = dv.getFloat32(16, true);
+      const qy = dv.getFloat32(20, true);
+      const qw = dv.getFloat32(24, true);
+
+      const norm = Math.hypot(qw, qx, qy, qz);
+      if (Number.isFinite(qw) && norm > 0.5) {
+        // Keep the rotation direction consistent with the point cloud (-x, +y, -z) in the same right-handed coordinate system
+        const nx = qx / norm, ny = qy / norm, nz = qz / norm, nw = qw / norm;
+        currentQuat = [nx, ny, nz, nw];
+
+        // Extract pitch (around X), yaw (around Y), and roll (around Z)
+        const sinp = 2 * (nw * nx + ny * nz);
+        const cosp = 1 - 2 * (nx * nx + ny * ny);
+        const roll = Math.atan2(sinp, cosp) * 180 / Math.PI;
+
+        const siny = Math.max(-1, Math.min(1, 2 * (nw * ny - nz * nx)));
+        const yaw = Math.asin(siny) * 180 / Math.PI;
+
+        const sinr = 2 * (nw * nz + nx * ny);
+        const cosr = 1 - 2 * (ny * ny + nz * nz);
+        const pitch = Math.atan2(sinr, cosr) * 180 / Math.PI;
+
+        document.getElementById('val-r').textContent = `R:${roll.toFixed(0)}°`;
+        document.getElementById('val-p').textContent = `P:${pitch.toFixed(0)}°`;
+        document.getElementById('val-y').textContent = `Y:${yaw.toFixed(0)}°`;
+      }
+      imuCount++;
+    }
+
+    function handleCommandResponse(payload) {
+      if (payload.byteLength < 3) return;
+      const dv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+      const addr = dv.getUint8(0), status = dv.getUint8(1), arg = dv.getUint8(2);
+      log(`Response: Addr=0x${addr.toString(16).toUpperCase()}, Status=${status === 0 ? 'OK' : 'ERR'}`);
+      if (addr === 0x83 && arg === 0x00 && status === 0 && payload.byteLength >= 27) {
+        const tx = dv.getFloat32(3, true).toFixed(6);
+        const ty = dv.getFloat32(7, true).toFixed(6);
+        const tz = dv.getFloat32(11, true).toFixed(6);
+        log(`Extrinsics T(m): [${tx}, ${ty}, ${tz}]`);
+      }
+    }
+
+    // =========================================================================
+    // 4. WebSerial connection
+    // =========================================================================
+    let port = null, reader = null, writer = null, keepReading = false;
+    const btnConnect = document.getElementById('btn-connect');
+    const badge = document.getElementById('status-badge');
+
+    function setConnectedUI(connected) {
+      document.getElementById('btn-start').disabled = !connected;
+      document.getElementById('btn-stop').disabled = !connected;
+      document.getElementById('btn-ext').disabled = !connected;
+      document.getElementById('btn-dfu-req').disabled = !connected;
+    }
+
+    async function sendCommand(addr, arg = null) {
+      if (!writer) return;
+      const pkt = buildCommandPacket(addr, arg);
+      await writer.write(pkt);
+      log(`Sent: 0x${addr.toString(16).toUpperCase()}${arg !== null ? ' 0x' + arg.toString(16).toUpperCase() : ''}`);
+    }
+
+    btnConnect.addEventListener('click', async () => {
+      if (port) {
+        keepReading = false;
+        try {
+          if (reader) await reader.cancel();
+          if (writer) { writer.releaseLock(); writer = null; }
+          await port.close();
+        } catch (e) {}
+        port = null;
+        btnConnect.textContent = 'Connect USB Serial (WebSerial)';
+        btnConnect.classList.remove('disconnect');
+        btnConnect.classList.add('primary');
+        badge.textContent = 'Disconnected';
+        badge.classList.remove('connected');
+        setConnectedUI(false);
+        log('Serial port disconnected');
+        return;
+      }
+
+      if (!('serial' in navigator)) {
+        alert('This browser does not support WebSerial. Please use desktop Chrome or Edge.');
+        return;
+      }
+
+      try {
+        port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 921600, bufferSize: 65536 });
+        writer = port.writable.getWriter();
+
+        btnConnect.textContent = 'Disconnect';
+        btnConnect.classList.remove('primary');
+        btnConnect.classList.add('disconnect');
+        badge.textContent = 'Connected';
+        badge.classList.add('connected');
+        setConnectedUI(true);
+        log('Connected. Reading extrinsics and starting point cloud output...');
+
+        await sendCommand(0x83, 0x00);
+        await sendCommand(0x82, 0x00);
+        await sendCommand(0xA0);
+
+        keepReading = true;
+        while (port.readable && keepReading) {
+          reader = port.readable.getReader();
+          try {
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              if (value) appendBytes(value);
+            }
+          } finally {
+            reader.releaseLock();
+          }
+        }
+      } catch (err) {
+        log(`Serial port error: ${err.message}`);
+        port = null;
+      }
+    });
+
+    document.getElementById('btn-start').addEventListener('click', () => sendCommand(0xA0));
+    document.getElementById('btn-stop').addEventListener('click', () => sendCommand(0xA1));
+    document.getElementById('btn-ext').addEventListener('click', () => sendCommand(0x83, 0x00));
+    document.getElementById('btn-dfu-req').addEventListener('click', async () => {
+      await sendCommand(0xAF);
+      log('Requested reboot into DFU mode');
+    });
+
+    document.getElementById('color-mode').addEventListener('change', (e) => colorMode = e.target.value);
+    document.getElementById('max-range').addEventListener('input', (e) => {
+      maxRangeM = parseFloat(e.target.value);
+      document.getElementById('max-range-val').textContent = maxRangeM.toFixed(1);
+    });
+    document.getElementById('point-size').addEventListener('input', (e) => {
+      pointSizePx = parseFloat(e.target.value);
+      document.getElementById('point-size-val').textContent = pointSizePx.toFixed(1);
+    });
+    document.getElementById('imu-rotate').addEventListener('change', (e) => {
+      useImuRotate = e.target.checked;
+    });
+
+    setInterval(() => {
+      document.getElementById('stat-pcd-fps').textContent = `${pcdCount} Hz`;
+      document.getElementById('stat-imu-fps').textContent = `${imuCount} Hz`;
+      pcdCount = 0;
+      imuCount = 0;
+    }, 1000);
+
+    // =========================================================================
+    // 5. WebUSB STM32 DFU firmware flashing
+    // =========================================================================
+    function parseIntelHex(hexText) {
+      const lines = hexText.split(/\r?\n/);
+      let upperAddr = 0;
+      const chunks = [];
+      let minAddr = 0xFFFFFFFF, maxAddr = 0;
+
+      for (let line of lines) {
+        line = line.trim();
+        if (!line.startsWith(':')) continue;
+        const len = parseInt(line.substr(1, 2), 16);
+        const addr = parseInt(line.substr(3, 4), 16);
+        const type = parseInt(line.substr(7, 2), 16);
+
+        if (type === 0x00) {
+          const fullAddr = (upperAddr << 16) + addr;
+          const data = new Uint8Array(len);
+          for (let i = 0; i < len; i++) data[i] = parseInt(line.substr(9 + i * 2, 2), 16);
+          chunks.push({ addr: fullAddr, data });
+          if (fullAddr < minAddr) minAddr = fullAddr;
+          if (fullAddr + len > maxAddr) maxAddr = fullAddr + len;
+        } else if (type === 0x04) {
+          upperAddr = parseInt(line.substr(9, 4), 16);
+        } else if (type === 0x01) break;
+      }
+      if (chunks.length === 0) throw new Error('Invalid Intel HEX file');
+      const flat = new Uint8Array(maxAddr - minAddr).fill(0xFF);
+      for (const c of chunks) flat.set(c.data, c.addr - minAddr);
+      return { startAddress: minAddr, binary: flat };
+    }
+
+    async function dfuGetStatus(device, iface) {
+      const res = await device.controlTransferIn({
+        requestType: 'class', recipient: 'interface', request: 3, value: 0, index: iface
+      }, 6);
+      return {
+        status: res.data.getUint8(0),
+        pollTimeout: res.data.getUint8(1) | (res.data.getUint8(2) << 8) | (res.data.getUint8(3) << 16),
+        state: res.data.getUint8(4)
+      };
+    }
+
+    async function dfuDownloadBlock(device, iface, blockNum, data) {
+      await device.controlTransferOut({
+        requestType: 'class', recipient: 'interface', request: 1, value: blockNum, index: iface
+      }, data);
+      while (true) {
+        const st = await dfuGetStatus(device, iface);
+        if (st.status !== 0) throw new Error(`DFU error status: 0x${st.status.toString(16)}`);
+        if (st.state === 4) {
+          await new Promise(r => setTimeout(r, Math.max(st.pollTimeout, 5)));
+        } else {
+          await new Promise(r => setTimeout(r, 5));
+          break;
+        }
+      }
+    }
+
+    document.getElementById('btn-dfu-flash').addEventListener('click', async () => {
+      const fileInput = document.getElementById('fw-file');
+      if (!fileInput.files || fileInput.files.length === 0) {
+        alert('Please select a .bin or .hex firmware file first.');
+        return;
+      }
+      if (!('usb' in navigator)) {
+        alert('This browser does not support the WebUSB API. Please use Chrome or Edge.');
+        return;
+      }
+
+      const file = fileInput.files[0];
+      const progressBar = document.getElementById('dfu-progress');
+      const statusText = document.getElementById('dfu-status');
+
+      try {
+        let startAddress = parseInt(document.getElementById('dfu-addr').value, 16) || 0x08000000;
+        let firmwareData;
+
+        if (file.name.toLowerCase().endsWith('.hex')) {
+          const parsed = parseIntelHex(await file.text());
+          startAddress = parsed.startAddress;
+          firmwareData = parsed.binary;
+          document.getElementById('dfu-addr').value = '0x' + startAddress.toString(16).toUpperCase();
+        } else {
+          firmwareData = new Uint8Array(await file.arrayBuffer());
+        }
+
+        const device = await navigator.usb.requestDevice({
+          filters: [{ vendorId: 0x0483, productId: 0xDF11 }]
+        });
+
+        await device.open();
+        if (device.configuration === null) await device.selectConfiguration(1);
+
+        let dfuIface = 0;
+        for (const iface of device.configuration.interfaces) {
+          const alt = iface.alternates[0];
+          if (alt.interfaceClass === 0xFE && alt.interfaceSubclass === 0x01) {
+            dfuIface = iface.interfaceNumber;
+            break;
+          }
+        }
+
+        await device.claimInterface(dfuIface);
+        await device.selectAlternateInterface(dfuIface, 0);
+
+        const st = await dfuGetStatus(device, dfuIface);
+        if (st.state === 10) {
+          await device.controlTransferOut({
+            requestType: 'class', recipient: 'interface', request: 4, value: 0, index: dfuIface
+          });
+        }
+
+        statusText.textContent = 'Erasing Flash...';
+        log('DFU: Erasing target pages...');
+        const pageSize = 2048;
+        for (let addr = startAddress; addr < startAddress + firmwareData.length; addr += pageSize) {
+          const cmd = new Uint8Array([0x41, addr & 0xFF, (addr >> 8) & 0xFF, (addr >> 16) & 0xFF, (addr >> 24) & 0xFF]);
+          await dfuDownloadBlock(device, dfuIface, 0, cmd);
+        }
+
+        const setAddr = new Uint8Array([0x21, startAddress & 0xFF, (startAddress >> 8) & 0xFF, (startAddress >> 16) & 0xFF, (startAddress >> 24) & 0xFF]);
+        await dfuDownloadBlock(device, dfuIface, 0, setAddr);
+
+        const blockSize = 1024;
+        const totalBlocks = Math.ceil(firmwareData.length / blockSize);
+        for (let i = 0; i < totalBlocks; i++) {
+          const chunk = firmwareData.slice(i * blockSize, Math.min((i + 1) * blockSize, firmwareData.length));
+          await dfuDownloadBlock(device, dfuIface, i + 2, chunk);
+          const pct = Math.round(((i + 1) / totalBlocks) * 100);
+          progressBar.style.width = `${pct}%`;
+          statusText.textContent = `Flashing: ${pct}% (${i + 1}/${totalBlocks})`;
+        }
+
+        await dfuDownloadBlock(device, dfuIface, 0, new Uint8Array(0));
+        await device.close();
+        statusText.textContent = 'Flashing complete! The device has rebooted.';
+        log('DFU flashing successful!');
+      } catch (err) {
+        statusText.textContent = `Flashing failed: ${err.message}`;
+        log(`DFU failed: ${err.message}`);
+      }
+    });
+  </script>
+</body>
+</html>
