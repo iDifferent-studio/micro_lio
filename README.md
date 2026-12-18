@@ -253,11 +253,11 @@ afterward as needed.
 See [LICENSE.md](LICENSE.md) for an overview of the repository's licenses.
 
 The project's original hardware design and fabrication files are licensed
-under CC BY-NC 4.0, subject to third-party rights. The PCB includes graphics
-with their own terms, including a CC BY-SA 4.0 symbol. See the
+under CC BY 4.0, subject to third-party rights. Commercial use of those
+original materials is permitted under the license terms. The PCB includes
+graphics with their own terms, including a CC BY-SA 4.0 symbol. See the
 [hardware license and third-party notices](micro_lio_hw/LICENSE-HARDWARE.md) for the
-license scope and attribution. Commercial use of the original hardware
-materials requires separate permission from the rights holder.
+license scope and attribution.
 
 Original firmware contributions by iDifferent Studio are licensed under the
 [MIT License](micro_lio_fw/LICENSE-FIRMWARE.md), subject to third-party rights. The MIT

@@ -6,7 +6,7 @@ applies to the entire repository.
 - Original firmware contributions by iDifferent Studio are licensed under the
   MIT License as described in [LICENSE-FIRMWARE.md](micro_lio_fw/LICENSE-FIRMWARE.md).
 - Original hardware design and fabrication files are licensed under
-  CC BY-NC 4.0, subject to third-party rights, as described in
+  CC BY 4.0, subject to third-party rights, as described in
   [LICENSE-HARDWARE.md](micro_lio_hw/LICENSE-HARDWARE.md).
 - Third-party and generated components retain their own copyright notices and
   license terms. For example, the
