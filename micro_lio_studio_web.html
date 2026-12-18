@@ -161,20 +161,26 @@
       white-space: pre-wrap;
       word-break: break-all;
     }
-    #imu-overlay {
+    #imu-widgets {
       position: absolute;
       bottom: 16px;
       right: 16px;
+      display: flex;
+      gap: 10px;
+      z-index: 10;
+    }
+    .imu-box {
+      position: relative;
       width: 160px;
       height: 160px;
       background: var(--panel);
       backdrop-filter: blur(10px);
       border: 1px solid var(--border);
       border-radius: 10px;
-      z-index: 10;
       overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
     }
-    #imu-canvas { width: 160px; height: 160px; display: block; }
+    .imu-box canvas { width: 160px; height: 160px; display: block; }
     #imu-label {
       position: absolute;
       top: 8px;
@@ -193,6 +199,24 @@
       display: flex;
       justify-content: space-between;
       pointer-events: none;
+    }
+    #btn-att-zero {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      padding: 2px 7px;
+      font-size: 10px;
+      font-weight: 600;
+      border-radius: 5px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(11, 14, 20, 0.65);
+      color: #e6edf3;
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+    }
+    #btn-att-zero:hover {
+      background: rgba(56, 189, 248, 0.35);
+      border-color: #38bdf8;
     }
   </style>
 </head>
@@ -230,6 +254,10 @@
         <input type="range" id="point-size" min="1.5" max="12.0" step="0.5" value="4.0" />
       </div>
       <div class="control-row">
+        <label>Scale by Distance (near small, far large)</label>
+        <input type="checkbox" id="scale-by-dist" checked />
+      </div>
+      <div class="control-row">
         <label>Rotate Point Cloud with IMU</label>
         <input type="checkbox" id="imu-rotate" checked />
       </div>
@@ -264,14 +292,20 @@
     <div id="log-box"></div>
   </div>
 
-  <!-- IMU attitude widget -->
-  <div id="imu-overlay">
-    <div id="imu-label">IMU Attitude</div>
-    <canvas id="imu-canvas" width="160" height="160"></canvas>
-    <div id="imu-vals">
-      <span id="val-r">R:0°</span>
-      <span id="val-p">P:0°</span>
-      <span id="val-y">Y:0°</span>
+  <!-- IMU attitude indicator and 3D axes -->
+  <div id="imu-widgets">
+    <div class="imu-box">
+      <canvas id="attitude-canvas" width="160" height="160"></canvas>
+      <button id="btn-att-zero" title="Set the current attitude as zero">Zero</button>
+    </div>
+    <div class="imu-box">
+      <div id="imu-label">IMU Attitude</div>
+      <canvas id="imu-canvas" width="160" height="160"></canvas>
+      <div id="imu-vals">
+        <span id="val-r">R:0°</span>
+        <span id="val-p">P:0°</span>
+        <span id="val-y">Y:0°</span>
+      </div>
     </div>
   </div>
 
@@ -365,10 +399,18 @@
       attribute vec3 aColor;
       uniform mat4 uMVP;
       uniform float uPointSize;
+      uniform bool uScaleByDist;
+      uniform float uMaxRange;
       varying vec3 vColor;
       void main() {
         gl_Position = uMVP * vec4(aPos, 1.0);
-        gl_PointSize = uPointSize;
+        if (uScaleByDist) {
+          // Sensor Z distance is stored in aPos.y.
+          float t = clamp(aPos.y / max(uMaxRange, 0.1), 0.0, 1.0);
+          gl_PointSize = uPointSize * mix(0.4, 1.8, t);
+        } else {
+          gl_PointSize = uPointSize;
+        }
         vColor = aColor;
       }
     `;
@@ -402,6 +444,8 @@
     const locMVP = gl.getUniformLocation(prog, 'uMVP');
     const locPtSize = gl.getUniformLocation(prog, 'uPointSize');
     const locRound = gl.getUniformLocation(prog, 'uRoundPoint');
+    const locScaleByDist = gl.getUniformLocation(prog, 'uScaleByDist');
+    const locMaxRange = gl.getUniformLocation(prog, 'uMaxRange');
 
     // Build static vertices for the grid and axes
     const linePos = [];
@@ -494,12 +538,185 @@
       camYaw = -0.65; camPitch = 0.45; camDist = 3.2; camTarget = [0, 0, 0];
     });
 
-    // 2D perspective rendering of the IMU attitude widget
+    const attCanvas = document.getElementById('attitude-canvas');
+    const attCtx = attCanvas.getContext('2d');
     const imuCanvas = document.getElementById('imu-canvas');
     const imuCtx = imuCanvas.getContext('2d');
     let currentQuat = [0, 0, 0, 1]; // x, y, z, w
     let pcdQuat = [0, 0, 0, 1];
+    let currentRPY = { roll: 0, pitch: 0, yaw: 0 };
+    let attZero = { roll: 0, pitch: 0, yaw: 0 };
 
+    document.getElementById('btn-att-zero').addEventListener('click', () => {
+      attZero.yaw = currentRPY.yaw;
+      attZero.roll = currentRPY.roll;
+      attZero.pitch = currentRPY.pitch;
+      log(`Attitude indicator zeroed (yaw offset: ${attZero.yaw.toFixed(1)}°)`);
+    });
+
+    function drawAttitudeIndicator() {
+      const w = attCanvas.width;
+      const h = attCanvas.height;
+      const cx = w / 2;
+      const cy = h / 2;
+      const yaw = currentRPY.roll - attZero.roll;
+      const roll = currentRPY.pitch - attZero.pitch;
+      const pitch = currentRPY.yaw - attZero.yaw;
+      const rollRad = (roll * Math.PI) / 180;
+      const pxPerDeg = 1.9;
+
+      attCtx.clearRect(0, 0, w, h);
+      attCtx.save();
+
+      attCtx.save();
+      attCtx.translate(cx, cy);
+      attCtx.rotate(-rollRad);
+      attCtx.translate(0, pitch * pxPerDeg);
+
+      const skyGrad = attCtx.createLinearGradient(0, -h, 0, 0);
+      skyGrad.addColorStop(0, '#0c4a6e');
+      skyGrad.addColorStop(1, '#38bdf8');
+      attCtx.fillStyle = skyGrad;
+      attCtx.fillRect(-w * 1.5, -h * 2, w * 3, h * 2);
+
+      const gndGrad = attCtx.createLinearGradient(0, 0, 0, h);
+      gndGrad.addColorStop(0, '#92400e');
+      gndGrad.addColorStop(1, '#451a03');
+      attCtx.fillStyle = gndGrad;
+      attCtx.fillRect(-w * 1.5, 0, w * 3, h * 2);
+
+      attCtx.strokeStyle = '#ffffff';
+      attCtx.lineWidth = 2;
+      attCtx.beginPath();
+      attCtx.moveTo(-w * 1.5, 0);
+      attCtx.lineTo(w * 1.5, 0);
+      attCtx.stroke();
+
+      attCtx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      attCtx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      attCtx.font = '9px monospace';
+      attCtx.textAlign = 'left';
+      attCtx.textBaseline = 'middle';
+      for (let deg = -60; deg <= 60; deg += 10) {
+        if (deg === 0) continue;
+        const y = -deg * pxPerDeg;
+        const lineW = deg % 20 === 0 ? 24 : 13;
+        attCtx.lineWidth = 1.2;
+        attCtx.beginPath();
+        attCtx.moveTo(-lineW, y);
+        attCtx.lineTo(lineW, y);
+        attCtx.stroke();
+        if (deg % 20 === 0) {
+          attCtx.fillText(`${deg}`, lineW + 3, y);
+        }
+      }
+      attCtx.restore();
+
+      const arcR = 64;
+      attCtx.save();
+      attCtx.translate(cx, cy);
+      attCtx.strokeStyle = 'rgba(255,255,255,0.75)';
+      const rollTicks = [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60];
+      for (const deg of rollTicks) {
+        const a = (deg * Math.PI) / 180;
+        const inner = deg % 30 === 0 ? arcR - 9 : arcR - 5;
+        attCtx.lineWidth = deg === 0 ? 2 : 1.1;
+        attCtx.beginPath();
+        attCtx.moveTo(Math.sin(a) * inner, -Math.cos(a) * inner);
+        attCtx.lineTo(Math.sin(a) * arcR, -Math.cos(a) * arcR);
+        attCtx.stroke();
+      }
+      attCtx.fillStyle = '#facc15';
+      attCtx.beginPath();
+      attCtx.moveTo(0, -arcR + 10);
+      attCtx.lineTo(-4, -arcR + 16);
+      attCtx.lineTo(4, -arcR + 16);
+      attCtx.closePath();
+      attCtx.fill();
+
+      attCtx.rotate(-rollRad);
+      attCtx.fillStyle = '#ffffff';
+      attCtx.beginPath();
+      attCtx.moveTo(0, -arcR + 9);
+      attCtx.lineTo(-4, -arcR + 3);
+      attCtx.lineTo(4, -arcR + 3);
+      attCtx.closePath();
+      attCtx.fill();
+      attCtx.restore();
+
+      attCtx.strokeStyle = '#facc15';
+      attCtx.lineWidth = 2.4;
+      attCtx.beginPath();
+      attCtx.moveTo(cx - 32, cy);
+      attCtx.lineTo(cx - 11, cy);
+      attCtx.lineTo(cx - 11, cy + 5);
+      attCtx.moveTo(cx + 32, cy);
+      attCtx.lineTo(cx + 11, cy);
+      attCtx.lineTo(cx + 11, cy + 5);
+      attCtx.stroke();
+      attCtx.fillStyle = '#facc15';
+      attCtx.beginPath();
+      attCtx.arc(cx, cy, 2.3, 0, Math.PI * 2);
+      attCtx.fill();
+
+      const tapeH = 26;
+      const tapeTop = h - tapeH;
+      const hdg = ((yaw % 360) + 360) % 360;
+      const pxPerYawDeg = 2.0;
+
+      attCtx.fillStyle = 'rgba(11, 14, 20, 0.82)';
+      attCtx.fillRect(0, tapeTop, w, tapeH);
+      attCtx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+      attCtx.lineWidth = 1;
+      attCtx.beginPath();
+      attCtx.moveTo(0, tapeTop);
+      attCtx.lineTo(w, tapeTop);
+      attCtx.stroke();
+
+      attCtx.save();
+      attCtx.beginPath();
+      attCtx.rect(0, tapeTop, w, tapeH);
+      attCtx.clip();
+      attCtx.font = 'bold 9px monospace';
+      attCtx.textAlign = 'center';
+      attCtx.textBaseline = 'bottom';
+
+      const halfSpan = Math.ceil((w / 2) / pxPerYawDeg) + 5;
+      const startDeg = Math.floor((hdg - halfSpan) / 5) * 5;
+      const endDeg = Math.ceil((hdg + halfSpan) / 5) * 5;
+      const cardinal = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
+
+      for (let d = startDeg; d <= endDeg; d += 5) {
+        const x = cx + (d - hdg) * pxPerYawDeg;
+        const normD = ((d % 360) + 360) % 360;
+        const isMajor = normD % 30 === 0;
+        const isMid = normD % 15 === 0;
+
+        attCtx.strokeStyle = isMajor ? '#ffffff' : 'rgba(255, 255, 255, 0.5)';
+        attCtx.lineWidth = isMajor ? 1.5 : 1;
+        attCtx.beginPath();
+        attCtx.moveTo(x, tapeTop);
+        attCtx.lineTo(x, tapeTop + (isMajor ? 9 : isMid ? 6 : 4));
+        attCtx.stroke();
+
+        if (isMajor) {
+          attCtx.fillStyle = cardinal[normD] ? '#38bdf8' : '#e6edf3';
+          attCtx.fillText(cardinal[normD] || String(normD), x, h - 3);
+        }
+      }
+      attCtx.restore();
+
+      attCtx.fillStyle = '#facc15';
+      attCtx.beginPath();
+      attCtx.moveTo(cx, tapeTop + 7);
+      attCtx.lineTo(cx - 4, tapeTop);
+      attCtx.lineTo(cx + 4, tapeTop);
+      attCtx.closePath();
+      attCtx.fill();
+      attCtx.restore();
+    }
+
+    // 2D perspective rendering of the IMU axes widget
     function drawImuWidget() {
       imuCtx.clearRect(0, 0, 160, 160);
       const [qx, qy, qz, qw] = currentQuat;
@@ -547,6 +764,7 @@
 
     let pointSizePx = 4.0;
     let useImuRotate = true;
+    let useScaleByDist = true;
 
     function renderLoop() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -573,6 +791,7 @@
       gl.uniformMatrix4fv(locMVP, false, vp);
       gl.uniform1f(locPtSize, 1.0);
       gl.uniform1i(locRound, 0);
+      gl.uniform1i(locScaleByDist, 0);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, gridPosBuf);
       gl.enableVertexAttribArray(locPos);
@@ -592,6 +811,8 @@
         gl.uniformMatrix4fv(locMVP, false, mvp);
         gl.uniform1f(locPtSize, pointSizePx * dpr);
         gl.uniform1i(locRound, 1);
+        gl.uniform1i(locScaleByDist, useScaleByDist ? 1 : 0);
+        gl.uniform1f(locMaxRange, maxRangeM);
 
         gl.bindBuffer(gl.ARRAY_BUFFER, pcdPosBuf);
         gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, 0, 0);
@@ -600,6 +821,7 @@
         gl.drawArrays(gl.POINTS, 0, activePointCount);
       }
 
+      drawAttitudeIndicator();
       drawImuWidget();
       requestAnimationFrame(renderLoop);
     }
@@ -777,6 +999,10 @@
         const cosr = 1 - 2 * (ny * ny + nz * nz);
         const pitch = Math.atan2(sinr, cosr) * 180 / Math.PI;
 
+        currentRPY.roll = roll;
+        currentRPY.pitch = pitch;
+        currentRPY.yaw = yaw;
+
         document.getElementById('val-r').textContent = `R:${roll.toFixed(0)}°`;
         document.getElementById('val-p').textContent = `P:${pitch.toFixed(0)}°`;
         document.getElementById('val-y').textContent = `Y:${yaw.toFixed(0)}°`;
@@ -897,6 +1123,9 @@
     });
     document.getElementById('imu-rotate').addEventListener('change', (e) => {
       useImuRotate = e.target.checked;
+    });
+    document.getElementById('scale-by-dist').addEventListener('change', (e) => {
+      useScaleByDist = e.target.checked;
     });
 
     setInterval(() => {
