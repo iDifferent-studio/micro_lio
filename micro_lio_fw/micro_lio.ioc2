@@ -55,13 +55,13 @@
     },
     {
       "id": "MCO1_Clock_Source",
-      "value": "System_Clock_Frequency_inputid",
+      "value": "HSE_inputid",
       "isLocked": false,
-      "outFrequency": 144000000
+      "outFrequency": 16000000
     },
     {
       "id": "MCO1_div_Clock",
-      "value": 9,
+      "value": "1",
       "isLocked": false,
       "outFrequency": 16000000
     },
@@ -187,7 +187,7 @@
     },
     {
       "id": "System_Clock_Source",
-      "value": "HSI_inputid",
+      "value": "PSI_inputid",
       "isLocked": false,
       "outFrequency": 144000000
     },
@@ -481,7 +481,7 @@
     },
     {
       "id": "USB_RNG_Clock_Source",
-      "value": "HSI_DIV_3_inputid",
+      "value": "PSI_DIV_3_inputid",
       "isLocked": false,
       "outFrequency": 48000000
     }
