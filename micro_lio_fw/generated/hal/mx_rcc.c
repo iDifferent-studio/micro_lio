@@ -32,7 +32,7 @@
 /**
   * Configure the system core clock only and activate it using the HAL RCC unitary APIs (footprint optimization)
   *         The system Clock is configured as follow :
-  *            System Clock source            = HSIS
+  *            System Clock source            = PSIS
   *            SYSCLK(Hz)                     = 144000000
   *            HCLK(Hz)                       = 144000000
   *            AHB Prescaler                  = 1
@@ -43,7 +43,21 @@
   */
 system_status_t mx_rcc_init(void)
 {
-  if (HAL_RCC_HSIS_Enable() != HAL_OK)
+  if (HAL_RCC_HSE_Enable(HAL_RCC_HSE_ON) != HAL_OK)
+  {
+    return SYSTEM_CLOCK_ERROR;
+  }
+
+    hal_rcc_psi_config_t config_psi;
+  config_psi.psi_source = HAL_RCC_PSI_SRC_HSE;
+  config_psi.psi_ref = HAL_RCC_PSI_REF_16MHZ;
+  config_psi.psi_out = HAL_RCC_PSI_OUT_144MHZ;
+  if (HAL_RCC_PSI_SetConfig(&config_psi) != HAL_OK)
+  {
+    return SYSTEM_CLOCK_ERROR;
+  }
+
+  if (HAL_RCC_PSIS_Enable() != HAL_OK)
   {
     return SYSTEM_CLOCK_ERROR;
   }
@@ -62,7 +76,7 @@ system_status_t mx_rcc_init(void)
   /** Frequency will be increased */
   HAL_FLASH_ITF_SetLatency(HAL_FLASH, HAL_FLASH_ITF_LATENCY_4);
 
-  if (HAL_RCC_SetSYSCLKSource(HAL_RCC_SYSCLK_SRC_HSIS) != HAL_OK)
+  if (HAL_RCC_SetSYSCLKSource(HAL_RCC_SYSCLK_SRC_PSIS) != HAL_OK)
   {
     return SYSTEM_CLOCK_ERROR;
   }
@@ -94,7 +108,7 @@ system_status_t mx_rcc_init(void)
   gpio_config.alternate   = HAL_GPIO_AF_0;
   HAL_GPIO_Init(TOF_CLK_PORT, TOF_CLK_PIN, &gpio_config);
 
-  HAL_RCC_SetConfigMCO(HAL_RCC_MCO1_SRC_SYSCLK, HAL_RCC_MCO1_PRESCALER9);
+  HAL_RCC_SetConfigMCO(HAL_RCC_MCO1_SRC_HSE, HAL_RCC_MCO1_PRESCALER1);
 
   return SYSTEM_OK;
 }
@@ -117,10 +131,10 @@ system_status_t mx_rcc_peripherals_clock_config(void)
     SPI1
   */
 
-  /* Peripherals using HSIDIV3 (48 MHz):
+  /* Peripherals using PSIDIV3 (48 MHz):
     USB_DRD_FS
   */
-  if (HAL_RCC_HSIDIV3_Enable() != HAL_OK)
+  if (HAL_RCC_PSIDIV3_Enable() != HAL_OK)
   {
     return SYSTEM_CLOCK_ERROR;
   }
